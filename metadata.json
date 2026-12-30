@@ -1,0 +1,6 @@
+{
+  "name": "FolioDesk",
+  "description": "Offline-ready study book annotator PWA for large PDFs with dual whole-stroke and partial erasers, typed notes, and Subject/Unit/Lesson organization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

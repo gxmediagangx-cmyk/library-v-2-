@@ -1,0 +1,417 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private study preferences for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional display name shown in the workspace.",
+          "maxLength": 400
+        },
+        "lastOpenedBookId": {
+          "type": "string",
+          "description": "Most recently opened book ID.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set by serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp set by serverTimestamp()."
+        }
+      },
+      "required": ["ownerId", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Top-level academic subject organizing units, lessons, and whole-subject books.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "order": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "color", "order", "updatedAt"]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "Unit inside a subject organizing lessons and unit-level books.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "order": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "subjectId", "title", "order", "updatedAt"]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "Lesson inside a unit organizing lesson-specific books and notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unitId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "order": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "subjectId", "unitId", "title", "order", "updatedAt"]
+    },
+    "BookMeta": {
+      "title": "BookMeta",
+      "description": "Metadata and reading progress for a study PDF stored locally in browser IndexedDB.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["pdf", "notebook"]
+        },
+        "notebookMeta": {
+          "type": "object",
+          "description": "Default paper settings and cover color for blank multi-sheet notebooks."
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "fileSize": {
+          "type": "number"
+        },
+        "pageCount": {
+          "type": "number"
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["subject", "unit", "lesson"]
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unitId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lessonId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastPage": {
+          "type": "number"
+        },
+        "bookmarks": {
+          "type": "array"
+        },
+        "pdfFingerprint": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "isSample": {
+          "type": "boolean"
+        },
+        "globalRotation": {
+          "type": "number"
+        },
+        "pageRotations": {
+          "type": "object"
+        },
+        "driveFileId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "driveSyncedAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "scope", "subjectId", "pageCount", "lastPage", "updatedAt"]
+    },
+    "PageAnnotation": {
+      "title": "PageAnnotation",
+      "description": "Per-page vector strokes, rich floating text boxes, typed margin note, sticky pin sheets, expandable side margins, callout dots, page-linked scratchpad, and inserted virtual study pages.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageNumber": {
+          "type": "number"
+        },
+        "strokes": {
+          "type": "array",
+          "description": "Vector strokes with normalized points (optional pressure p), color, width, opacity, optional penStyle/shape fields, and optional highlighter markupStyle, highlightTag, comment, quote, and rects fields."
+        },
+        "textNotes": {
+          "type": "array",
+          "description": "Rich floating text boxes supporting Unicode/RTL text, fontFamily, bold, italic, underline, alignment, card style, sticky tint color, resize height, and stacking zIndex."
+        },
+        "pageNote": {
+          "type": "string",
+          "maxLength": 100000
+        },
+        "stickySheets": {
+          "type": "array",
+          "description": "Collapsible pin mini-pages containing their own strokes, textNotes, label, color, and paperStyle."
+        },
+        "margins": {
+          "type": "object",
+          "description": "Optional left/right expandable side margin sheets containing strokes, textNotes, width, and paperStyle."
+        },
+        "callouts": {
+          "type": "array",
+          "description": "Optional numbered connector dots linking PDF page anchors to the left or right margin."
+        },
+        "scratchpad": {
+          "type": "object",
+          "description": "Optional page-linked split scratchpad sheet containing strokes, textNotes, paperStyle, and optional multi-sheet tabs (sheets, activeSheetId, heightScale)."
+        },
+        "extraPages": {
+          "type": "array",
+          "description": "Optional virtual inserted study sheets attached after this PDF page."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "bookId", "pageNumber", "strokes", "textNotes", "updatedAt"]
+    },
+    "SolvingSheet": {
+      "title": "SolvingSheet",
+      "description": "Independent unified solving sheet linked to a book page so each sheet has its own 1 MB Firestore document allowance.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageNumber": {
+          "type": "number"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "order": {
+          "type": "number"
+        },
+        "paperStyle": {
+          "type": "string",
+          "enum": ["blank", "lined", "dotted", "grid"]
+        },
+        "heightScale": {
+          "type": "number"
+        },
+        "paperColor": {
+          "type": "string",
+          "enum": ["white", "cream", "sepia", "sage", "mist", "slate"]
+        },
+        "lineSpacing": {
+          "type": "string",
+          "enum": ["compact", "normal", "wide"]
+        },
+        "orientation": {
+          "type": "string",
+          "enum": ["portrait", "landscape"]
+        },
+        "showMarginLine": {
+          "type": "boolean"
+        },
+        "sourceKind": {
+          "type": "string",
+          "enum": ["scratchpad", "extra-page", "unified", "notebook"]
+        },
+        "strokes": {
+          "type": "array"
+        },
+        "textNotes": {
+          "type": "array"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "bookId",
+        "pageNumber",
+        "title",
+        "order",
+        "paperStyle",
+        "heightScale",
+        "strokes",
+        "textNotes",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and workspace preferences."
+    },
+    "/users/{userId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Study subjects owned by the user."
+    },
+    "/users/{userId}/units/{unitId}": {
+      "schema": { "$ref": "#/entities/Unit" },
+      "description": "Units belonging to the user's subjects."
+    },
+    "/users/{userId}/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/Lesson" },
+      "description": "Lessons belonging to the user's units."
+    },
+    "/users/{userId}/books/{bookId}": {
+      "schema": { "$ref": "#/entities/BookMeta" },
+      "description": "Study book metadata (PDF binary stays locally in browser IndexedDB for zero-cost 2,000+ page support)."
+    },
+    "/users/{userId}/books/{bookId}/pages/{pageKey}": {
+      "schema": { "$ref": "#/entities/PageAnnotation" },
+      "description": "Per-page annotations (vector ink strokes, text annotations, and typed margin note)."
+    },
+    "/users/{userId}/books/{bookId}/pages/{pageKey}/sheets/{sheetId}": {
+      "schema": { "$ref": "#/entities/SolvingSheet" },
+      "description": "Independent unified solving sheets linked to a single book page (each sheet gets its own 1 MB allowance)."
+    }
+  }
+}
