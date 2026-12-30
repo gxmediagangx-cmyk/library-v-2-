@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import {
   ChevronDown,
   ChevronRight,
@@ -26,6 +28,7 @@ export interface DrawerHighlightItem {
 }
 
 interface ReaderNavigationDrawerProps {
+  open?: boolean;
   drawerTab: DrawerTab;
   onSelectTab: (tab: DrawerTab) => void;
   onClose: () => void;
@@ -278,7 +281,63 @@ function OutlineBranch({
   );
 }
 
-export function ReaderNavigationDrawer({
+export function ReaderNavigationDrawer(props: ReaderNavigationDrawerProps) {
+  const { open = true, onClose } = props;
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const [isOverlay, setIsOverlay] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setIsOverlay(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+
+  const panelDuration = prefersReducedMotion ? 0 : 0.18;
+  const backdropDuration = prefersReducedMotion ? 0 : 0.15;
+  const ease = [0.22, 1, 0.36, 1] as const;
+
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <React.Fragment key="reader-drawer-layer">
+          <motion.div
+            key="reader-drawer-backdrop"
+            aria-hidden="true"
+            onClick={onClose}
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, pointerEvents: 'none' }}
+            transition={{ duration: backdropDuration, ease }}
+            className="absolute inset-0 z-30 bg-[#1B1917]/35 lg:hidden"
+          />
+          <motion.aside
+            key="reader-drawer-panel"
+            id="reader-navigation-drawer"
+            aria-label="Reader navigation drawer"
+            initial={prefersReducedMotion ? false : isOverlay ? { x: '100%' } : { opacity: 0, x: 12 }}
+            animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, x: 0 }}
+            exit={
+              prefersReducedMotion
+                ? undefined
+                : isOverlay
+                ? { x: '100%', pointerEvents: 'none' }
+                : { opacity: 0, x: 12, pointerEvents: 'none' }
+            }
+            transition={{ duration: panelDuration, ease }}
+            className="absolute inset-y-0 right-0 z-40 flex w-[min(352px,92vw)] shrink-0 flex-col border-l border-[#E2DCD0] bg-[#FCFBF8] shadow-[-10px_0_32px_rgba(38,35,32,0.08)] lg:static lg:z-auto lg:w-[360px] dark:border-[#28241F] dark:bg-[#191714]"
+          >
+            <ReaderNavigationDrawerBody {...props} />
+          </motion.aside>
+        </React.Fragment>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function ReaderNavigationDrawerBody({
   drawerTab,
   onSelectTab,
   onClose,
@@ -329,7 +388,7 @@ export function ReaderNavigationDrawer({
   }
 
   return (
-    <aside className="absolute inset-y-0 right-0 z-40 flex w-[min(352px,92vw)] shrink-0 flex-col border-l border-[#E2DCD0] bg-[#FCFBF8] shadow-[-10px_0_32px_rgba(38,35,32,0.08)] lg:static lg:z-auto lg:w-[360px] dark:border-[#28241F] dark:bg-[#191714]">
+    <>
       <div className="flex items-center justify-between gap-1.5 border-b border-[#ECE7DD] px-2.5 py-2.5 dark:border-[#28241F]">
         <div
           role="tablist"
@@ -670,6 +729,6 @@ export function ReaderNavigationDrawer({
           </div>
         </div>
       )}
-    </aside>
+    </>
   );
 }

@@ -115,7 +115,7 @@ export function TextToolbarControls({
           data-testid="text-mode-pin"
           onClick={() => !stickyPinMode && onToggleStickyPinMode()}
           aria-pressed={stickyPinMode}
-          title="Drop a collapsible Sticky Pin sheet (supports both Pen & Text)"
+          title="Tap the PDF page to place a collapsible sticky sheet (supports Pen & Text)"
           className={`inline-flex h-6.5 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors whitespace-nowrap ${
             stickyPinMode
               ? 'bg-[#8C6D3F] text-[#FAF8F4]'

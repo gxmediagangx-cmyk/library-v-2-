@@ -22,6 +22,7 @@ import {
   findEraserPreviewIds,
   findRegionPreviewIds,
 } from '@/lib/eraserEngine';
+import { buildAreaHighlight } from '@/lib/highlighterEngine';
 import { buildShapePoints, isStrokeStraightLineCandidate, smoothPoints } from '@/lib/inkEngine';
 import {
   createRichTextNote,
@@ -100,6 +101,7 @@ export function StudyCanvasSurface({
   const [size, setSize] = useState({ width: 340, height: 300 });
   const [activeStroke, setActiveStroke] = useState<StrokeAnnotation | null>(null);
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
+  const [newlyCreatedNoteId, setNewlyCreatedNoteId] = useState<string | null>(null);
   const [ghostIds, setGhostIds] = useState<{
     strokeIds: Set<string>;
     textNoteIds: Set<string>;
@@ -274,6 +276,7 @@ export function StudyCanvasSurface({
     }
     const nextNotes = [...textNotesRef.current, newNote];
     setSelectedTextId(newNote.id);
+    setNewlyCreatedNoteId(newNote.id);
     commit(strokesRef.current, nextNotes);
   };
 
@@ -387,6 +390,7 @@ export function StudyCanvasSurface({
     }
 
     const isHl = activeTool.tool === 'highlighter';
+    const isAreaHl = isHl && activeTool.markupStyle === 'area';
     const savedPenStyle: SavedPenStyle | undefined =
       !isHl && activeTool.penStyle !== 'laser' ? activeTool.penStyle : undefined;
     const savedShape = !isHl && activeTool.penShape !== 'free' ? activeTool.penShape : undefined;
@@ -396,7 +400,7 @@ export function StudyCanvasSurface({
       pointerId: e.pointerId,
       points: [pt],
       lastErasePt: null,
-      regionStart: null,
+      regionStart: isAreaHl ? pt : null,
       eraseSeed: 1,
       laserId: null,
     };
@@ -407,6 +411,7 @@ export function StudyCanvasSurface({
       width: isHl ? activeTool.highlightWidth : activeTool.penWidth,
       opacity: isHl ? activeTool.highlightOpacity : activeTool.penOpacity,
       points: [pt],
+      ...(isAreaHl ? { rects: [{ x: pt.x, y: pt.y, w: 0, h: 0 }] } : {}),
       ...(savedPenStyle ? { penStyle: savedPenStyle } : {}),
       ...(savedShape ? { shape: savedShape } : {}),
       ...(isHl ? { markupStyle: activeTool.markupStyle } : {}),
@@ -489,6 +494,21 @@ export function StudyCanvasSurface({
     }
 
     const isHl = activeTool.tool === 'highlighter';
+    if (isHl && activeTool.markupStyle === 'area' && drawingRef.current.regionStart) {
+      const start = drawingRef.current.regionStart;
+      const { rect, points } = buildAreaHighlight(start, pt, 0);
+      drawingRef.current.points = points;
+      if (activeStrokeRef.current) {
+        activeStrokeRef.current = {
+          ...activeStrokeRef.current,
+          points,
+          rects: [rect],
+        };
+      }
+      scheduleActiveStrokeFlush();
+      return;
+    }
+
     if (!isHl && activeTool.penShape !== 'free') {
       const start = drawingRef.current.points[0];
       const shapePts = buildShapePoints(
@@ -578,7 +598,29 @@ export function StudyCanvasSurface({
     }
 
     const latestStroke = activeStrokeRef.current || activeStroke;
+    const areaStart = drawingRef.current.regionStart;
     activeStrokeRef.current = null;
+    drawingRef.current.regionStart = null;
+    if (latestStroke && latestStroke.markupStyle === 'area') {
+      const endPt = getPt(e);
+      const canonical =
+        areaStart && endPt
+          ? buildAreaHighlight(areaStart, endPt, 0)
+          : latestStroke.rects?.[0]
+          ? { rect: latestStroke.rects[0], points: latestStroke.points }
+          : null;
+      setActiveStroke(null);
+      if (canonical && (canonical.rect.w > 0.008 || canonical.rect.h > 0.008)) {
+        commit(
+          [
+            ...strokesRef.current,
+            { ...latestStroke, points: canonical.points, rects: [canonical.rect] },
+          ],
+          textNotesRef.current
+        );
+      }
+      return;
+    }
     if (latestStroke && rawPts.length > 0) {
       let finalPts = rawPts;
       let autoLine = false;
@@ -706,13 +748,17 @@ export function StudyCanvasSurface({
           stageWidth={size.width}
           stageHeight={size.height}
           isSelected={selectedTextId === note.id}
+          autoFocus={newlyCreatedNoteId === note.id}
           isGhost={Boolean(ghostIds?.textNoteIds.has(note.id))}
           eraserDeletesOnDown={
             activeTool.tool === 'eraser' &&
             activeTool.eraserMode === 'stroke' &&
             activeTool.eraserFilter.text
           }
-          onSelect={() => setSelectedTextId(note.id)}
+          onSelect={() => {
+            setSelectedTextId(note.id);
+            if (newlyCreatedNoteId === note.id) setNewlyCreatedNoteId(null);
+          }}
           onUpdate={(patch) => updateNote(note.id, patch)}
           onDelete={() => deleteNote(note.id)}
           onDuplicate={() => duplicateNote(note)}

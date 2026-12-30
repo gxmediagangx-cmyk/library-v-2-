@@ -311,7 +311,10 @@ export function StudyWorkspace() {
     try {
       const saved = localStorage.getItem('the_library_theme');
       const prefersDark =
-        saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        saved === 'dark' ||
+        (saved !== 'light' &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.classList.toggle('dark', prefersDark);
       queueMicrotask(() => setDarkMode(prefersDark));
     } catch {
@@ -3099,7 +3102,52 @@ export function StudyWorkspace() {
                   ))}
                 </div>
               ) : directBooks.length === 0 && referenceBooks.length === 0 ? (
-                <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-dashed border-[#D3CBBB] bg-[#FCFBF8] p-10 text-center shadow-[0_4px_24px_rgba(38,35,32,0.03)] dark:border-[#342F28] dark:bg-[#1B1916]">
+                <div className="space-y-6">
+                  {libraryKindFilter !== 'all' && (
+                    <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-[#E5DFD4] pb-2.5 dark:border-[#28241F]">
+                      <div className="flex flex-wrap items-baseline gap-5">
+                        <h2 className="font-serif text-xl font-medium text-[#262320] dark:text-[#F2EFE7]">
+                          {selection.type === 'all'
+                            ? 'Shelved volumes'
+                            : selection.type === 'subject'
+                            ? 'Subject collection'
+                            : selection.type === 'unit'
+                            ? 'Unit volumes'
+                            : 'Lesson volumes'}
+                        </h2>
+                        <div className="flex items-center gap-3.5 text-xs">
+                          {(
+                            [
+                              { id: 'all', label: 'All' },
+                              { id: 'pdf', label: 'PDFs' },
+                              { id: 'notebook', label: 'Notebooks' },
+                            ] as const
+                          ).map((tab) => {
+                            const active = libraryKindFilter === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                data-testid={`library-filter-${tab.id}`}
+                                onClick={() => setLibraryKindFilter(tab.id)}
+                                className={`-mb-[11px] border-b-2 pb-2.5 font-medium transition-colors ${
+                                  active
+                                    ? 'border-[#1F3F36] text-[#1F3F36] dark:border-[#C9A96E] dark:text-[#D9BD86]'
+                                    : 'border-transparent text-[#736C62] hover:text-[#262320] dark:text-[#A39B8F] dark:hover:text-[#F2EFE7]'
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <span className="font-mono text-xs text-[#736C62] tabular-nums dark:text-[#A39B8F]">
+                        0 items
+                      </span>
+                    </div>
+                  )}
+                  <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-dashed border-[#D3CBBB] bg-[#FCFBF8] p-10 text-center shadow-[0_4px_24px_rgba(38,35,32,0.03)] dark:border-[#342F28] dark:bg-[#1B1916]">
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F2EFE8] text-[#8E7043] dark:bg-[#25221D] dark:text-[#C9A96E]">
                     <BookOpen className="h-5 w-5" />
                   </div>
@@ -3162,6 +3210,7 @@ export function StudyWorkspace() {
                       </button>
                     </div>
                   )}
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-9">

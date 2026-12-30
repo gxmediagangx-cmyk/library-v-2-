@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, Plus, X } from 'lucide-react';
 import type {
   BookScope,
@@ -73,6 +73,18 @@ export function NewNotebookModal({
   const [creatingSubject, setCreatingSubject] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const submittingRef = useRef(false);
+  const creatingSubjectRef = useRef(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submittingRef.current) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   const effectiveSubjectId = subjectId || subjects[0]?.id || '';
   const availableUnits = useMemo(
@@ -103,8 +115,10 @@ export function NewNotebookModal({
   });
 
   const handleQuickCreateSubject = async () => {
+    if (creatingSubjectRef.current) return;
     const trimmed = newSubjectTitle.trim();
     if (!trimmed || !onCreateSubject) return;
+    creatingSubjectRef.current = true;
     setCreatingSubject(true);
     setError('');
     try {
@@ -118,12 +132,14 @@ export function NewNotebookModal({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create subject.');
     } finally {
+      creatingSubjectRef.current = false;
       setCreatingSubject(false);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     const safeTitle = title.trim();
     if (!safeTitle) {
       setError('Give your notebook a title.');
@@ -143,6 +159,7 @@ export function NewNotebookModal({
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     setError('');
     try {
@@ -165,6 +182,7 @@ export function NewNotebookModal({
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create notebook.');
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -176,11 +194,11 @@ export function NewNotebookModal({
       aria-modal="true"
       aria-labelledby="new-notebook-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !submittingRef.current) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden border border-[#DFD8CB] bg-[#FAF8F4] shadow-2xl">
-        <div className="flex shrink-0 items-start justify-between border-b border-[#E5DEC9] px-6 py-4">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden border border-[#DFD8CB] bg-[#FAF8F4] shadow-2xl dark:border-[#2E2A24] dark:bg-[#191714]">
+        <div className="flex shrink-0 items-start justify-between border-b border-[#E5DEC9] px-6 py-4 dark:border-[#2A2620]">
           <div className="flex items-center gap-3">
             <div
               className="flex h-10 w-10 shrink-0 items-center justify-center text-[#FAF8F4]"
@@ -191,11 +209,11 @@ export function NewNotebookModal({
             <div>
               <h2
                 id="new-notebook-title"
-                className="font-serif text-xl font-semibold tracking-tight text-[#1B1917]"
+                className="font-serif text-xl font-semibold tracking-tight text-[#1B1917] dark:text-[#F2EFE7]"
               >
                 New Notebook
               </h2>
-              <p className="text-xs text-[#6B645A]">
+              <p className="text-xs text-[#6B645A] dark:text-[#A39B8F]">
                 Mix Blank, Lined, Dots, and Graph sheets freely inside one notebook.
               </p>
             </div>
@@ -203,8 +221,9 @@ export function NewNotebookModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={submitting}
             aria-label="Close new notebook dialog"
-            className="p-1.5 text-[#6B645A] transition-colors hover:text-[#1B1917]"
+            className="p-1.5 text-[#6B645A] transition-colors hover:text-[#1B1917] disabled:opacity-50 dark:text-[#A39B8F] dark:hover:text-[#F2EFE7]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -215,7 +234,7 @@ export function NewNotebookModal({
           <div>
             <label
               htmlFor="nb-title-input"
-              className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B645A]"
+              className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B645A] dark:text-[#AEA69A]"
             >
               Notebook Title
             </label>
@@ -226,14 +245,14 @@ export function NewNotebookModal({
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., Linear Algebra Scratch Notes"
               autoFocus
-              className="w-full border border-[#D8D0C2] bg-white px-3.5 py-2.5 text-sm text-[#1B1917] placeholder:text-[#A39A8E] focus:border-[#1B3A32] focus:outline-none"
+              className="w-full border border-[#D8D0C2] bg-white px-3.5 py-2.5 text-sm text-[#1B1917] placeholder:text-[#A39A8E] focus:border-[#1B3A32] focus:outline-none dark:border-[#342F28] dark:bg-[#131210] dark:text-[#F2EFE7] dark:placeholder:text-[#7C756A] dark:focus:border-[#C9A96E]"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-[1fr_180px]">
             <div className="space-y-4">
               <div>
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B645A]">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B645A] dark:text-[#AEA69A]">
                   Starter Sheets
                 </p>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
@@ -246,12 +265,12 @@ export function NewNotebookModal({
                         onClick={() => setStarterId(opt.id)}
                         className={`flex flex-col items-start border px-3 py-2 text-left transition-colors ${
                           active
-                            ? 'border-[#1B3A32] bg-[#F1F5F3]'
-                            : 'border-[#E2DACB] bg-white hover:border-[#C5BCAE]'
+                            ? 'border-[#1B3A32] bg-[#F1F5F3] dark:border-[#C9A96E] dark:bg-[#C9A96E]/12'
+                            : 'border-[#E2DACB] bg-white hover:border-[#C5BCAE] dark:border-[#2E2A24] dark:bg-[#131210] dark:hover:border-[#C9A96E]/60'
                         }`}
                       >
-                        <span className="text-xs font-semibold text-[#1B1917]">{opt.label}</span>
-                        <span className="mt-0.5 text-[11px] leading-snug text-[#6B645A]">
+                        <span className="text-xs font-semibold text-[#1B1917] dark:text-[#F2EFE7]">{opt.label}</span>
+                        <span className="mt-0.5 text-[11px] leading-snug text-[#6B645A] dark:text-[#A39B8F]">
                           {opt.description}
                         </span>
                       </button>
@@ -262,7 +281,7 @@ export function NewNotebookModal({
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B645A]">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B645A] dark:text-[#AEA69A]">
                     Paper Tint
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -276,7 +295,7 @@ export function NewNotebookModal({
                           aria-label={swatch.label}
                           title={swatch.label}
                           className={`flex h-7 w-7 items-center justify-center border transition-transform ${
-                            active ? 'scale-105 ring-2 ring-[#1B3A32] ring-offset-1' : ''
+                            active ? 'scale-105 ring-2 ring-[#1B3A32] ring-offset-1 dark:ring-[#C9A96E] dark:ring-offset-[#191714]' : ''
                           }`}
                           style={{
                             backgroundColor: swatch.bg,
@@ -296,7 +315,7 @@ export function NewNotebookModal({
                 </div>
 
                 <div>
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B645A]">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B645A] dark:text-[#AEA69A]">
                     Spine Color
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -309,7 +328,7 @@ export function NewNotebookModal({
                           onClick={() => setCoverColor(hex)}
                           aria-label={`Spine color ${hex}`}
                           className={`flex h-7 w-7 items-center justify-center border border-black/15 ${
-                            active ? 'ring-2 ring-[#1B1917] ring-offset-1' : ''
+                            active ? 'ring-2 ring-[#1B1917] ring-offset-1 dark:ring-[#C9A96E] dark:ring-offset-[#191714]' : ''
                           }`}
                           style={{ backgroundColor: hex }}
                         >
@@ -321,12 +340,12 @@ export function NewNotebookModal({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 border-t border-[#EAE3D5] pt-3">
+              <div className="flex flex-wrap items-center gap-4 border-t border-[#EAE3D5] pt-3 dark:border-[#2A2620]">
                 <div>
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B645A]">
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B645A] dark:text-[#AEA69A]">
                     Spacing
                   </p>
-                  <div className="flex border border-[#D8D0C2] bg-white">
+                  <div className="flex border border-[#D8D0C2] bg-white dark:border-[#342F28] dark:bg-[#131210]">
                     {PAPER_SPACING_OPTIONS.map((sp) => (
                       <button
                         key={sp.id}
@@ -334,8 +353,8 @@ export function NewNotebookModal({
                         onClick={() => setLineSpacing(sp.id)}
                         className={`px-2.5 py-1 text-xs transition-colors ${
                           lineSpacing === sp.id
-                            ? 'bg-[#1B3A32] font-medium text-[#FAF8F4]'
-                            : 'text-[#554E45] hover:bg-[#F3EFE6]'
+                            ? 'bg-[#1B3A32] font-medium text-[#FAF8F4] dark:bg-[#C9A96E] dark:text-[#131210]'
+                            : 'text-[#554E45] hover:bg-[#F3EFE6] dark:text-[#C4BCB0] dark:hover:bg-[#24211C]'
                         }`}
                       >
                         {sp.label}
@@ -345,10 +364,10 @@ export function NewNotebookModal({
                 </div>
 
                 <div>
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B645A]">
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B645A] dark:text-[#AEA69A]">
                     Orientation
                   </p>
-                  <div className="flex border border-[#D8D0C2] bg-white">
+                  <div className="flex border border-[#D8D0C2] bg-white dark:border-[#342F28] dark:bg-[#131210]">
                     {(['portrait', 'landscape'] as const).map((ori) => (
                       <button
                         key={ori}
@@ -356,8 +375,8 @@ export function NewNotebookModal({
                         onClick={() => setOrientation(ori)}
                         className={`px-2.5 py-1 text-xs capitalize transition-colors ${
                           orientation === ori
-                            ? 'bg-[#1B3A32] font-medium text-[#FAF8F4]'
-                            : 'text-[#554E45] hover:bg-[#F3EFE6]'
+                            ? 'bg-[#1B3A32] font-medium text-[#FAF8F4] dark:bg-[#C9A96E] dark:text-[#131210]'
+                            : 'text-[#554E45] hover:bg-[#F3EFE6] dark:text-[#C4BCB0] dark:hover:bg-[#24211C]'
                         }`}
                       >
                         {ori}
@@ -366,19 +385,19 @@ export function NewNotebookModal({
                   </div>
                 </div>
 
-                <label className="mt-4 inline-flex cursor-pointer items-center gap-2 text-xs text-[#4A443C]">
+                <label className="mt-4 inline-flex cursor-pointer items-center gap-2 text-xs text-[#4A443C] dark:text-[#D4CCC0]">
                   <input
                     type="checkbox"
                     checked={showMarginLine}
                     onChange={(e) => setShowMarginLine(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-[#1B3A32]"
+                    className="h-3.5 w-3.5 accent-[#1B3A32] dark:accent-[#C9A96E]"
                   />
                   Margin line on ruled
                 </label>
               </div>
             </div>
 
-            <div className="flex flex-col items-center justify-center border border-[#E2DACB] bg-[#F2EDE3] p-4">
+            <div className="flex flex-col items-center justify-center border border-[#E2DACB] bg-[#F2EDE3] p-4 dark:border-[#2E2A24] dark:bg-[#131210]">
               <div
                 className="relative overflow-hidden border border-[#C9BFAF] shadow-md transition-all"
                 style={{
@@ -392,17 +411,17 @@ export function NewNotebookModal({
                   style={{ backgroundColor: coverColor }}
                 />
               </div>
-              <p className="mt-2.5 text-center text-[11px] font-medium text-[#554E45]">
+              <p className="mt-2.5 text-center text-[11px] font-medium text-[#554E45] dark:text-[#D4CCC0]">
                 {selectedStarter.label}
               </p>
-              <p className="text-[10px] capitalize text-[#8A8175]">
+              <p className="text-[10px] capitalize text-[#8A8175] dark:text-[#9A9184]">
                 {orientation} · {paperColor}
               </p>
             </div>
           </div>
 
-          <div className="border-t border-[#E5DEC9] pt-4">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B645A]">
+          <div className="border-t border-[#E5DEC9] pt-4 dark:border-[#2A2620]">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B645A] dark:text-[#AEA69A]">
               File Under
             </p>
             {subjects.length === 0 ? (
@@ -413,14 +432,14 @@ export function NewNotebookModal({
                     value={newSubjectTitle}
                     onChange={(e) => setNewSubjectTitle(e.target.value)}
                     placeholder="Create your first subject (e.g., Physics)"
-                    className="flex-1 border border-[#D8D0C2] bg-white px-3 py-2 text-sm focus:border-[#1B3A32] focus:outline-none"
+                    className="flex-1 border border-[#D8D0C2] bg-white px-3 py-2 text-sm text-[#1B1917] placeholder:text-[#A39A8E] focus:border-[#1B3A32] focus:outline-none dark:border-[#342F28] dark:bg-[#131210] dark:text-[#F2EFE7] dark:placeholder:text-[#7C756A] dark:focus:border-[#C9A96E]"
                   />
                   {onCreateSubject && (
                     <button
                       type="button"
                       onClick={handleQuickCreateSubject}
                       disabled={creatingSubject || !newSubjectTitle.trim()}
-                      className="inline-flex items-center justify-center gap-1.5 bg-[#1B3A32] px-4 py-2 text-xs font-semibold text-[#FAF8F4] disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-1.5 bg-[#1B3A32] px-4 py-2 text-xs font-semibold text-[#FAF8F4] disabled:opacity-50 dark:bg-[#C9A96E] dark:text-[#131210]"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       {creatingSubject ? 'Creating…' : 'Create Subject'}
@@ -428,14 +447,14 @@ export function NewNotebookModal({
                   )}
                 </div>
                 {!onCreateSubject && (
-                  <p className="text-[11px] text-[#7A7267]">
+                  <p className="text-[11px] text-[#7A7267] dark:text-[#A39B8F]">
                     Will be created automatically with your notebook.
                   </p>
                 )}
               </div>
             ) : (
               <div className="space-y-3">
-                <div className="flex border-b border-[#E5DEC9]">
+                <div className="flex border-b border-[#E5DEC9] dark:border-[#2A2620]">
                   {(['subject', 'unit', 'lesson'] as const).map((s) => (
                     <button
                       key={s}
@@ -443,8 +462,8 @@ export function NewNotebookModal({
                       onClick={() => setScope(s)}
                       className={`-mb-px border-b-2 px-4 py-1.5 text-xs font-medium capitalize transition-colors ${
                         scope === s
-                          ? 'border-[#1B3A32] text-[#1B1917]'
-                          : 'border-transparent text-[#7A7267] hover:text-[#1B1917]'
+                          ? 'border-[#1B3A32] text-[#1B1917] dark:border-[#C9A96E] dark:text-[#F2EFE7]'
+                          : 'border-transparent text-[#7A7267] hover:text-[#1B1917] dark:text-[#A39B8F] dark:hover:text-[#F2EFE7]'
                       }`}
                     >
                       {s}
@@ -456,7 +475,7 @@ export function NewNotebookModal({
                   <div>
                     <label
                       htmlFor="nb-subject-select"
-                      className="mb-1 block text-[11px] text-[#6B645A]"
+                      className="mb-1 block text-[11px] text-[#6B645A] dark:text-[#A39B8F]"
                     >
                       Subject
                     </label>
@@ -468,7 +487,7 @@ export function NewNotebookModal({
                         setUnitId('');
                         setLessonId('');
                       }}
-                      className="w-full border border-[#D8D0C2] bg-white px-2.5 py-2 text-xs text-[#1B1917] focus:border-[#1B3A32] focus:outline-none"
+                      className="w-full border border-[#D8D0C2] bg-white px-2.5 py-2 text-xs text-[#1B1917] focus:border-[#1B3A32] focus:outline-none dark:border-[#342F28] dark:bg-[#131210] dark:text-[#F2EFE7] dark:focus:border-[#C9A96E]"
                     >
                       {subjects.map((sub) => (
                         <option key={sub.id} value={sub.id}>
@@ -482,7 +501,7 @@ export function NewNotebookModal({
                     <div>
                       <label
                         htmlFor="nb-unit-select"
-                        className="mb-1 block text-[11px] text-[#6B645A]"
+                        className="mb-1 block text-[11px] text-[#6B645A] dark:text-[#A39B8F]"
                       >
                         Unit
                       </label>
@@ -494,7 +513,7 @@ export function NewNotebookModal({
                           setLessonId('');
                         }}
                         disabled={availableUnits.length === 0}
-                        className="w-full border border-[#D8D0C2] bg-white px-2.5 py-2 text-xs text-[#1B1917] focus:border-[#1B3A32] focus:outline-none disabled:bg-[#F3EFE6]"
+                        className="w-full border border-[#D8D0C2] bg-white px-2.5 py-2 text-xs text-[#1B1917] focus:border-[#1B3A32] focus:outline-none disabled:bg-[#F3EFE6] dark:border-[#342F28] dark:bg-[#131210] dark:text-[#F2EFE7] dark:focus:border-[#C9A96E] dark:disabled:bg-[#221F1B]"
                       >
                         {availableUnits.length === 0 ? (
                           <option value="">No units yet</option>
@@ -513,7 +532,7 @@ export function NewNotebookModal({
                     <div>
                       <label
                         htmlFor="nb-lesson-select"
-                        className="mb-1 block text-[11px] text-[#6B645A]"
+                        className="mb-1 block text-[11px] text-[#6B645A] dark:text-[#A39B8F]"
                       >
                         Lesson
                       </label>
@@ -522,7 +541,7 @@ export function NewNotebookModal({
                         value={effectiveLessonId}
                         onChange={(e) => setLessonId(e.target.value)}
                         disabled={availableLessons.length === 0}
-                        className="w-full border border-[#D8D0C2] bg-white px-2.5 py-2 text-xs text-[#1B1917] focus:border-[#1B3A32] focus:outline-none disabled:bg-[#F3EFE6]"
+                        className="w-full border border-[#D8D0C2] bg-white px-2.5 py-2 text-xs text-[#1B1917] focus:border-[#1B3A32] focus:outline-none disabled:bg-[#F3EFE6] dark:border-[#342F28] dark:bg-[#131210] dark:text-[#F2EFE7] dark:focus:border-[#C9A96E] dark:disabled:bg-[#221F1B]"
                       >
                         {availableLessons.length === 0 ? (
                           <option value="">No lessons yet</option>
@@ -542,25 +561,29 @@ export function NewNotebookModal({
           </div>
 
           {error && (
-            <p className="border-l-2 border-[#6E2B2A] bg-[#FBF2F2] px-3 py-2 text-xs text-[#6E2B2A]">
+            <p
+              role="alert"
+              className="border-l-2 border-[#6E2B2A] bg-[#FBF2F2] px-3 py-2 text-xs text-[#6E2B2A] dark:border-[#D98280] dark:bg-[#3A2020] dark:text-[#F3C5C4]"
+            >
               {error}
             </p>
           )}
 
           </div>
 
-          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[#E5DEC9] bg-[#FAF8F4] px-6 py-3.5">
+          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[#E5DEC9] bg-[#FAF8F4] px-6 py-3.5 dark:border-[#2A2620] dark:bg-[#191714]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-[#6B645A] hover:text-[#1B1917]"
+              disabled={submitting}
+              className="px-4 py-2 text-xs font-medium text-[#6B645A] hover:text-[#1B1917] disabled:opacity-50 dark:text-[#A39B8F] dark:hover:text-[#F2EFE7]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting || (subjects.length === 0 && !newSubjectTitle.trim())}
-              className="inline-flex items-center gap-2 bg-[#1B3A32] px-5 py-2.5 text-xs font-semibold tracking-wide text-[#FAF8F4] transition-colors hover:bg-[#152E28] disabled:opacity-50"
+              className="inline-flex items-center gap-2 bg-[#1B3A32] px-5 py-2.5 text-xs font-semibold tracking-wide text-[#FAF8F4] transition-colors hover:bg-[#152E28] disabled:opacity-50 dark:bg-[#C9A96E] dark:text-[#131210] dark:hover:bg-[#D4B67D]"
             >
               <BookOpen className="h-3.5 w-3.5" />
               {submitting ? 'Creating…' : 'Create Notebook'}

@@ -52,6 +52,8 @@ interface HighlighterToolbarControlsProps {
   onSaveFavorite: () => void;
   onApplyFavorite: (preset: HighlightFavoritePreset) => void;
   onRemoveFavorite: (id: string) => void;
+  showSnap?: boolean;
+  showTag?: boolean;
 }
 
 const MARKUP_STYLE_ITEMS: Array<{
@@ -86,6 +88,8 @@ export function HighlighterToolbarControls({
   onSaveFavorite,
   onApplyFavorite,
   onRemoveFavorite,
+  showSnap = true,
+  showTag = true,
 }: HighlighterToolbarControlsProps) {
   const [studioOpen, setStudioOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 120, left: 16 });
@@ -161,7 +165,7 @@ export function HighlighterToolbarControls({
       </button>
 
       {/* Freehand vs Multi-line Snap Mode */}
-      {markupStyle !== 'area' && (
+      {showSnap && markupStyle !== 'area' && (
         <div
           role="group"
           aria-label="Highlighter mode"
@@ -340,7 +344,8 @@ export function HighlighterToolbarControls({
             )}
 
             {/* Meaning Tags */}
-            <div className="mt-3.5">
+            {showTag && (
+              <div className="mt-3.5">
               <span className="flex items-center gap-1 text-[11px] text-[#615A52] dark:text-[#AEA69A]">
                 <Tag className="h-3 w-3" />
                 Meaning tag
@@ -375,7 +380,8 @@ export function HighlighterToolbarControls({
                   </button>
                 ))}
               </div>
-            </div>
+              </div>
+            )}
 
             {/* Opacity Slider */}
             <div className="mt-3.5">
@@ -414,7 +420,9 @@ export function HighlighterToolbarControls({
               </div>
               {favorites.length === 0 ? (
                 <p className="mt-1.5 text-[10px] text-[#8B8379] dark:text-[#8E867B]">
-                  Save color, markup style, and tag combos for one-tap highlighting.
+                  {showTag
+                    ? 'Save color, markup style, and tag combos for one-tap highlighting.'
+                    : 'Save color, width, opacity, and style combos for one-tap highlighting.'}
                 </p>
               ) : (
                 <div className="mt-2 flex flex-wrap gap-1.5">

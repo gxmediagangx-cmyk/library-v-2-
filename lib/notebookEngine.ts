@@ -708,3 +708,89 @@ export function computeSheetSyncState(params: {
   }
   return { status: 'synced', label: 'Synced' };
 }
+
+export interface NotebookTextHistoryState {
+  sheetId: string;
+  noteId: string | null;
+  at: number;
+}
+
+function isSingleNoteTextOnlyChange(
+  prevNote: Record<string, unknown>,
+  nextNote: Record<string, unknown>
+): boolean {
+  if (prevNote.text === nextNote.text) return false;
+  const keys = new Set([...Object.keys(prevNote), ...Object.keys(nextNote)]);
+  for (const key of keys) {
+    if (key === 'text' || key === 'updatedAt') continue;
+    if (!Object.is(prevNote[key], nextNote[key])) return false;
+  }
+  return true;
+}
+
+/**
+ * Returns the single note ID whose change between prevNotes and nextNotes is
+ * strictly a text (and updatedAt) edit with identical geometry, styling, and
+ * ordering. Returns null for moves, resizes, style changes, additions,
+ * deletions, multi-note edits, or no-op updates.
+ */
+export function findSingleTextOnlyEditId(
+  prevNotes: readonly { id: string; text: string; updatedAt: number }[],
+  nextNotes: readonly { id: string; text: string; updatedAt: number }[]
+): string | null {
+  if (prevNotes.length !== nextNotes.length) return null;
+  let changedId: string | null = null;
+  for (let i = 0; i < prevNotes.length; i++) {
+    const prev = prevNotes[i];
+    const next = nextNotes[i];
+    if (prev.id !== next.id) return null;
+    if (prev === next) continue;
+    if (
+      !isSingleNoteTextOnlyChange(
+        prev as unknown as Record<string, unknown>,
+        next as unknown as Record<string, unknown>
+      )
+    ) {
+      return null;
+    }
+    if (changedId !== null) return null;
+    changedId = prev.id;
+  }
+  return changedId;
+}
+
+/**
+ * Decides whether a notebook surface update should coalesce into the previous
+ * undo snapshot (consecutive typing in the same text note on the same sheet
+ * within the coalescing window).
+ */
+export function shouldCoalesceNotebookTextHistory(params: {
+  sheetId: string;
+  prevStrokes: readonly unknown[];
+  nextStrokes: readonly unknown[];
+  prevNotes: readonly { id: string; text: string; updatedAt: number }[];
+  nextNotes: readonly { id: string; text: string; updatedAt: number }[];
+  last: NotebookTextHistoryState;
+  now: number;
+  windowMs?: number;
+}): { coalesce: boolean; nextLast: NotebookTextHistoryState } {
+  const windowMs = params.windowMs ?? 900;
+  if (params.prevStrokes !== params.nextStrokes) {
+    return { coalesce: false, nextLast: { sheetId: '', noteId: null, at: 0 } };
+  }
+  const noteId = findSingleTextOnlyEditId(params.prevNotes, params.nextNotes);
+  if (!noteId) {
+    return { coalesce: false, nextLast: { sheetId: '', noteId: null, at: 0 } };
+  }
+  const elapsed = params.now - params.last.at;
+  const coalesce =
+    params.last.sheetId === params.sheetId &&
+    params.last.noteId === noteId &&
+    elapsed >= 0 &&
+    elapsed < windowMs;
+  return {
+    coalesce,
+    nextLast: { sheetId: params.sheetId, noteId, at: params.now },
+  };
+}
+

@@ -8,8 +8,10 @@ import {
   createNotebookStarterSheets,
   decideCloudSheetSync,
   duplicateNotebookSheet,
+  findSingleTextOnlyEditId,
   getEnhancedPaperBackgroundStyle,
   reorderNotebookSheets,
+  shouldCoalesceNotebookTextHistory,
 } from './notebookEngine';
 
 test('createNotebookRecord produces a unified notebook book entry', () => {
@@ -210,3 +212,165 @@ test('computeNotebookSyncState reports honest status for every device state', ()
     'synced'
   );
 });
+
+test('shouldCoalesceNotebookTextHistory coalesces rapid typing on the same note and breaks on move, resize, style, stroke, note switch, sheet switch, or delay', () => {
+  const strokes: unknown[] = [];
+  const noteA = {
+    id: 'n_a',
+    x: 0.1,
+    y: 0.2,
+    width: 0.3,
+    text: 'Hello',
+    color: '#1B1917',
+    fontSize: 18,
+    createdAt: 100,
+    updatedAt: 100,
+  };
+  const noteB = {
+    id: 'n_b',
+    x: 0.5,
+    y: 0.4,
+    width: 0.25,
+    text: 'Other',
+    color: '#1B1917',
+    fontSize: 18,
+    createdAt: 101,
+    updatedAt: 101,
+  };
+  const baseNotes = [noteA, noteB];
+  const typedOnce = [{ ...noteA, text: 'Hello ', updatedAt: 200 }, noteB];
+  const typedTwice = [{ ...noteA, text: 'Hello w', updatedAt: 350 }, noteB];
+
+  // First keystroke starts a new undo entry and records noteA
+  const step1 = shouldCoalesceNotebookTextHistory({
+    sheetId: 's_1',
+    prevStrokes: strokes,
+    nextStrokes: strokes,
+    prevNotes: baseNotes,
+    nextNotes: typedOnce,
+    last: { sheetId: '', noteId: null, at: 0 },
+    now: 200,
+  });
+  assert.equal(step1.coalesce, false);
+  assert.deepEqual(step1.nextLast, { sheetId: 's_1', noteId: 'n_a', at: 200 });
+
+  // Consecutive keystroke on same note & sheet within 900ms coalesces
+  const step2 = shouldCoalesceNotebookTextHistory({
+    sheetId: 's_1',
+    prevStrokes: strokes,
+    nextStrokes: strokes,
+    prevNotes: typedOnce,
+    nextNotes: typedTwice,
+    last: step1.nextLast,
+    now: 350,
+  });
+  assert.equal(step2.coalesce, true);
+  assert.deepEqual(step2.nextLast, { sheetId: 's_1', noteId: 'n_a', at: 350 });
+
+  // Move followed by typing within 900ms must NOT coalesce
+  const moved = [{ ...typedTwice[0], x: 0.25, updatedAt: 450 }, noteB];
+  const moveStep = shouldCoalesceNotebookTextHistory({
+    sheetId: 's_1',
+    prevStrokes: strokes,
+    nextStrokes: strokes,
+    prevNotes: typedTwice,
+    nextNotes: moved,
+    last: step2.nextLast,
+    now: 450,
+  });
+  assert.equal(moveStep.coalesce, false);
+  assert.equal(moveStep.nextLast.noteId, null);
+
+  const typeAfterMove = [{ ...moved[0], text: 'Hello wo', updatedAt: 550 }, noteB];
+  const afterMoveStep = shouldCoalesceNotebookTextHistory({
+    sheetId: 's_1',
+    prevStrokes: strokes,
+    nextStrokes: strokes,
+    prevNotes: moved,
+    nextNotes: typeAfterMove,
+    last: moveStep.nextLast,
+    now: 550,
+  });
+  assert.equal(afterMoveStep.coalesce, false);
+
+  // Resize breaks coalescing
+  const resized = [{ ...typeAfterMove[0], width: 0.45, updatedAt: 600 }, noteB];
+  assert.equal(findSingleTextOnlyEditId(typeAfterMove, resized), null);
+  assert.equal(
+    shouldCoalesceNotebookTextHistory({
+      sheetId: 's_1',
+      prevStrokes: strokes,
+      nextStrokes: strokes,
+      prevNotes: typeAfterMove,
+      nextNotes: resized,
+      last: afterMoveStep.nextLast,
+      now: 600,
+    }).coalesce,
+    false
+  );
+
+  // Style change breaks coalescing
+  const restyled = [{ ...typeAfterMove[0], color: '#6E2B2A', updatedAt: 620 }, noteB];
+  assert.equal(findSingleTextOnlyEditId(typeAfterMove, restyled), null);
+
+  // Stroke change breaks coalescing
+  assert.equal(
+    shouldCoalesceNotebookTextHistory({
+      sheetId: 's_1',
+      prevStrokes: strokes,
+      nextStrokes: [{ id: 'stk_1' }],
+      prevNotes: typedOnce,
+      nextNotes: typedTwice,
+      last: step1.nextLast,
+      now: 350,
+    }).coalesce,
+    false
+  );
+
+  // Switching to another note breaks coalescing
+  const editedB = [typedOnce[0], { ...noteB, text: 'Other!', updatedAt: 350 }];
+  assert.equal(
+    shouldCoalesceNotebookTextHistory({
+      sheetId: 's_1',
+      prevStrokes: strokes,
+      nextStrokes: strokes,
+      prevNotes: typedOnce,
+      nextNotes: editedB,
+      last: step1.nextLast,
+      now: 350,
+    }).coalesce,
+    false
+  );
+
+  // Switching sheet breaks coalescing
+  assert.equal(
+    shouldCoalesceNotebookTextHistory({
+      sheetId: 's_2',
+      prevStrokes: strokes,
+      nextStrokes: strokes,
+      prevNotes: typedOnce,
+      nextNotes: typedTwice,
+      last: step1.nextLast,
+      now: 350,
+    }).coalesce,
+    false
+  );
+
+  // Gap >= 900ms breaks coalescing
+  assert.equal(
+    shouldCoalesceNotebookTextHistory({
+      sheetId: 's_1',
+      prevStrokes: strokes,
+      nextStrokes: strokes,
+      prevNotes: typedOnce,
+      nextNotes: typedTwice,
+      last: step1.nextLast,
+      now: 1100,
+    }).coalesce,
+    false
+  );
+
+  // Add/delete breaks coalescing
+  assert.equal(findSingleTextOnlyEditId(typedOnce, [typedOnce[0]]), null);
+});
+

@@ -61,13 +61,19 @@ test('rotateRectNorm and unrotateRectNorm round-trip accurately across 90/180/27
   }
 });
 
-test('buildAreaHighlight returns canonical box and 5 closed corners for eraser hit-testing', () => {
-  const area = buildAreaHighlight({ x: 0.5, y: 0.4 }, { x: 0.2, y: 0.2 }, 0);
-  assert.equal(area.rect.x, 0.2);
-  assert.equal(area.rect.y, 0.2);
-  assert.equal(area.rect.w, 0.3);
-  assert.equal(area.rect.h, 0.2);
-  assert.equal(area.points.length, 5);
+test('buildAreaHighlight returns canonical box and 5 closed corners for all 4 drag directions', () => {
+  const tlBr = buildAreaHighlight({ x: 0.2, y: 0.15 }, { x: 0.65, y: 0.5 }, 0);
+  const brTl = buildAreaHighlight({ x: 0.65, y: 0.5 }, { x: 0.2, y: 0.15 }, 0);
+  const trBl = buildAreaHighlight({ x: 0.65, y: 0.15 }, { x: 0.2, y: 0.5 }, 0);
+  const blTr = buildAreaHighlight({ x: 0.2, y: 0.5 }, { x: 0.65, y: 0.15 }, 0);
+
+  for (const res of [tlBr, brTl, trBl, blTr]) {
+    assert.deepEqual(res.rect, { x: 0.2, y: 0.15, w: 0.45, h: 0.35 });
+    assert.equal(res.points.length, 5);
+    assert.deepEqual(res.points[0], { x: 0.2, y: 0.15 });
+    assert.deepEqual(res.points[2], { x: 0.65, y: 0.5 });
+    assert.deepEqual(res.points[4], res.points[0]);
+  }
 });
 
 test('buildSquigglyLinePath produces smooth quadratic waves', () => {

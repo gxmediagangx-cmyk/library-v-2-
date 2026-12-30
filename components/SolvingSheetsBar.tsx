@@ -213,7 +213,7 @@ export function SolvingSheetsBar({
           data-testid="sheets-bar-split-btn"
           onClick={onToggleSplit}
           aria-pressed={splitOpen}
-          title={splitOpen ? 'Hide side-by-side solving sheet' : 'Open solving sheet side by side with this page'}
+          title={splitOpen ? 'Hide Split View' : 'Show solving sheet side by side with this page'}
           className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors whitespace-nowrap ${
             splitOpen
               ? 'border-[#1F3F36] bg-[#1F3F36]/12 text-[#1F3F36] dark:border-[#C9A96E] dark:bg-[#C9A96E]/15 dark:text-[#C9A96E]'
@@ -238,7 +238,9 @@ export function SolvingSheetsBar({
               New Solving Sheet · p. {pageNumber}
             </p>
             <p className="mb-2 text-[10.5px] text-[#736C62] dark:text-[#A39B8F]">
-              Add as many blank, lined, dotted, or grid pages as you need for this page.
+              {splitOpen
+                ? 'Opens in Split View beside this PDF page.'
+                : 'Opens full page for this PDF page.'}
             </p>
             <div className="mb-2 grid grid-cols-4 gap-1">
               {PAPER_STYLE_OPTIONS.map((opt) => (

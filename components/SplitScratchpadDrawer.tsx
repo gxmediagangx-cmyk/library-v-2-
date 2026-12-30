@@ -853,7 +853,7 @@ export function SplitScratchpadDrawer({
             <button
               type="button"
               data-testid="scratchpad-zoom-out"
-              aria-label="Zoom out scratchpad"
+              aria-label="Zoom out solving sheet"
               onClick={() => handleStepZoom(-1)}
               className="rounded p-1 text-[#4A443C] hover:bg-[#ECE7DD] dark:text-[#C4BCB0] dark:hover:bg-[#2A2620]"
             >
@@ -862,7 +862,7 @@ export function SplitScratchpadDrawer({
             <button
               type="button"
               data-testid="scratchpad-zoom-reset"
-              title="Reset scratchpad zoom to Fit Width"
+              title="Reset solving sheet zoom to Fit Width"
               onClick={() => fitSheetToWidth(false)}
               className="min-w-[38px] px-1 font-mono text-[10px] font-medium text-[#2A2622] tabular-nums hover:text-[#1F3F36] dark:text-[#E7E1D7] dark:hover:text-[#C9A96E]"
             >
@@ -871,7 +871,7 @@ export function SplitScratchpadDrawer({
             <button
               type="button"
               data-testid="scratchpad-zoom-in"
-              aria-label="Zoom in scratchpad"
+              aria-label="Zoom in solving sheet"
               onClick={() => handleStepZoom(1)}
               className="rounded p-1 text-[#4A443C] hover:bg-[#ECE7DD] dark:text-[#C4BCB0] dark:hover:bg-[#2A2620]"
             >
@@ -882,8 +882,8 @@ export function SplitScratchpadDrawer({
           <button
             type="button"
             data-testid="scratchpad-zoom-fit"
-            aria-label="Fit sheet to split pane width"
-            title="Fit sheet to pane width"
+            aria-label="Fit solving sheet to split pane width"
+            title="Fit solving sheet to pane width"
             onClick={() => fitSheetToWidth(false)}
             className="rounded-lg border border-[#DDD6C9] bg-[#FCFBF8] px-1.5 py-1 text-[10px] font-medium text-[#4A443C] hover:border-[#1F3F36] dark:border-[#342F28] dark:bg-[#161411] dark:text-[#C4BCB0]"
           >
@@ -1092,7 +1092,8 @@ export function SplitScratchpadDrawer({
 
           <button
             type="button"
-            aria-label="Close scratchpad"
+            aria-label="Close split view"
+            title="Close Split View"
             onClick={onClose}
             className="rounded-lg p-1 text-[#615A52] hover:bg-[#E7E0D4] dark:text-[#AEA69A] dark:hover:bg-[#2C2822]"
           >
@@ -1170,7 +1171,7 @@ export function SplitScratchpadDrawer({
           type="button"
           data-testid="scratchpad-add-sheet-btn"
           onClick={handleAddSheet}
-          title="Add a fresh white sheet for the next question"
+          title="Add a new solving sheet in Split View"
           className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-dashed border-[#B8AE9E] px-2 py-1 text-[11px] font-medium text-[#4A443C] hover:border-[#1F3F36] hover:bg-white/80 dark:border-[#4A443C] dark:text-[#C4BCB0] dark:hover:bg-[#25221C]"
         >
           <Plus className="h-3 w-3" />

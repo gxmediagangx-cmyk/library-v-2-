@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -31,6 +31,7 @@ interface RichTextNoteCardProps {
   stageWidth: number;
   stageHeight: number;
   isSelected: boolean;
+  autoFocus?: boolean;
   isGhost?: boolean;
   eraserDeletesOnDown?: boolean;
   onSelect: () => void;
@@ -49,6 +50,7 @@ export function RichTextNoteCard({
   stageWidth,
   stageHeight,
   isSelected,
+  autoFocus = false,
   isGhost = false,
   eraserDeletesOnDown = false,
   onSelect,
@@ -71,7 +73,16 @@ export function RichTextNoteCard({
     origW: number;
     origH: number;
   } | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    const id = requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [autoFocus]);
 
   const fontPx = Math.max(11, (note.fontSize / 1000) * Math.max(320, stageWidth));
   const bgStyle: React.CSSProperties = {};
@@ -425,6 +436,7 @@ export function RichTextNoteCard({
       )}
 
       <textarea
+        ref={textareaRef}
         dir="auto"
         value={note.text}
         onChange={(e) => onUpdate({ text: e.target.value })}

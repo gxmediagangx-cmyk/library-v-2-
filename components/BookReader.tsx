@@ -567,6 +567,7 @@ export function BookReader({
   // Toolbar & drawer state
   const [toolbarVisible, setToolbarVisible] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerToggleRef = useRef<HTMLButtonElement | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('notes');
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitLayoutMode, setSplitLayoutMode] = useState<SplitLayoutMode>(() =>
@@ -1641,6 +1642,39 @@ export function BookReader({
     [allMergedSheets, lastArchivedToast, scheduleSheetSave, splitOpen, userId]
   );
 
+  const handleToggleSplitView = useCallback(() => {
+    const next = !splitOpen;
+    setSplitOpen(next);
+    if (next && fullPageSheetId) {
+      setSplitSheetId(fullPageSheetId);
+      setFullPageSheetId(null);
+    }
+  }, [fullPageSheetId, splitOpen]);
+
+  const handleToggleStickyPlacement = useCallback(() => {
+    const next = !stickyPinMode;
+    setStickyPinMode(next);
+    if (next) {
+      setCalloutMode(false);
+      if (fullPageSheetId) {
+        setFullPageSheetId(null);
+        setLastEditedSurface({ kind: 'pdf' });
+      }
+    }
+  }, [fullPageSheetId, setLastEditedSurface, stickyPinMode]);
+
+  const handleToggleCalloutPlacement = useCallback(() => {
+    const next = !calloutMode;
+    setCalloutMode(next);
+    if (next) {
+      setStickyPinMode(false);
+      if (fullPageSheetId) {
+        setFullPageSheetId(null);
+        setLastEditedSurface({ kind: 'pdf' });
+      }
+    }
+  }, [calloutMode, fullPageSheetId, setLastEditedSurface]);
+
   // Close rotation popover when clicking outside or pressing Escape
   useEffect(() => {
     if (!rotationMenuOpen) return;
@@ -2257,19 +2291,22 @@ export function BookReader({
       return;
     }
 
-    // Text or Sticky Pin creation
+    // Sticky sheet placement mode (works regardless of active tool)
+    if (stickyPinMode) {
+      e.preventDefault();
+      const idx = (pageDocRef.current.stickySheets?.length || 0) + 1;
+      const sheet = createStickySheet(pt.x, pt.y, idx, textStyle.color);
+      commitPageDoc((prev) => ({
+        ...prev,
+        stickySheets: [...(prev.stickySheets || []), sheet],
+      }));
+      setStickyPinMode(false);
+      return;
+    }
+
+    // Text creation
     if (tool === 'text') {
       e.preventDefault();
-      if (stickyPinMode) {
-        const idx = (pageDocRef.current.stickySheets?.length || 0) + 1;
-        const sheet = createStickySheet(pt.x, pt.y, idx, textStyle.color);
-        commitPageDoc((prev) => ({
-          ...prev,
-          stickySheets: [...(prev.stickySheets || []), sheet],
-        }));
-        setStickyPinMode(false);
-        return;
-      }
       if (e.pointerType === 'touch') {
         pendingTapRef.current = {
           kind: 'text',
@@ -2954,6 +2991,10 @@ export function BookReader({
         setSelectedNoteId(null);
         setCalloutMode(false);
         setStickyPinMode(false);
+        if (drawerOpen) {
+          setDrawerOpen(false);
+          requestAnimationFrame(() => drawerToggleRef.current?.focus());
+        }
       } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
         const k = e.key.toLowerCase();
         if (k === 'v') selectTool('pan');
@@ -2965,7 +3006,7 @@ export function BookReader({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [coverOffset, fullPageSheetId, handleRedo, handleUndo, jumpToPage, pageCount, selectTool, splitOpen, viewMode]);
+  }, [coverOffset, drawerOpen, fullPageSheetId, handleRedo, handleUndo, jumpToPage, pageCount, selectTool, splitOpen, viewMode]);
 
   // Tablet two-finger pinch-to-zoom, Safari gesture guard, and trackpad Ctrl+wheel zoom.
   // Scales the PDF reader itself while keeping the header and annotation tools fixed and crisp.
@@ -3792,11 +3833,10 @@ export function BookReader({
           <StudySpaceMenu
             leftMarginEnabled={leftMargin.enabled}
             rightMarginEnabled={rightMargin.enabled}
-            scratchpadOpen={splitOpen}
+            splitOpen={splitOpen}
             calloutMode={calloutMode}
+            stickyPinMode={stickyPinMode}
             stickyCount={pageDoc.stickySheets?.length || 0}
-            sheets={activeUnifiedSheets}
-            activeSheetId={fullPageSheetId}
             onToggleLeftMargin={() =>
               commitPageDoc((prev) => ({
                 ...prev,
@@ -3821,34 +3861,12 @@ export function BookReader({
                 },
               }))
             }
-            onToggleScratchpad={() => {
-              const next = !splitOpen;
-              setSplitOpen(next);
-              if (next && fullPageSheetId) {
-                setSplitSheetId(fullPageSheetId);
-                setFullPageSheetId(null);
-              }
-            }}
-            onToggleCalloutMode={() => {
-              const next = !calloutMode;
-              setCalloutMode(next);
-              if (next) setStickyPinMode(false);
-            }}
-            onAddStickyPin={() => {
-              const idx = (pageDocRef.current.stickySheets?.length || 0) + 1;
-              const sheet = createStickySheet(0.28, 0.24, idx, textStyle.color);
-              commitPageDoc((prev) => ({
-                ...prev,
-                stickySheets: [...(prev.stickySheets || []), sheet],
-              }));
-            }}
-            onInsertFullPageSheet={(paperStyle) => {
-              handleCreateUnifiedSheet(paperStyle, 2, 'full');
-            }}
-            onSelectFullPageSheet={(id) => {
-              setFullPageSheetId(id);
-              setLastEditedSurface(id ? { kind: 'sheet', sheetId: id } : { kind: 'pdf' });
-            }}
+            onToggleSplit={handleToggleSplitView}
+            onToggleCalloutMode={handleToggleCalloutPlacement}
+            onToggleStickyPinMode={handleToggleStickyPlacement}
+            onCreateSheet={(paperStyle, heightScale) =>
+              handleCreateUnifiedSheet(paperStyle, heightScale, 'auto')
+            }
           />
 
           <button
@@ -3866,8 +3884,11 @@ export function BookReader({
           </button>
 
           <button
+            ref={drawerToggleRef}
             type="button"
             aria-label="Toggle navigation drawer"
+            aria-expanded={drawerOpen}
+            aria-controls="reader-navigation-drawer"
             title="Notes, Highlights, Table of Contents & Page Thumbnails"
             onClick={() => setDrawerOpen((v) => !v)}
             className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
@@ -4059,11 +4080,7 @@ export function BookReader({
                 style={textStyle}
                 onChange={(patch) => setTextStyle((prev) => ({ ...prev, ...patch }))}
                 stickyPinMode={stickyPinMode}
-                onToggleStickyPinMode={() => {
-                  const next = !stickyPinMode;
-                  setStickyPinMode(next);
-                  if (next) setCalloutMode(false);
-                }}
+                onToggleStickyPinMode={handleToggleStickyPlacement}
               />
             )}
           </div>
@@ -4149,14 +4166,7 @@ export function BookReader({
         onCreateSheet={(paperStyle, heightScale) =>
           handleCreateUnifiedSheet(paperStyle, heightScale, 'auto')
         }
-        onToggleSplit={() => {
-          const next = !splitOpen;
-          setSplitOpen(next);
-          if (next && fullPageSheetId) {
-            setSplitSheetId(fullPageSheetId);
-            setFullPageSheetId(null);
-          }
-        }}
+        onToggleSplit={handleToggleSplitView}
         onRestoreSheet={handleRestoreUnifiedSheet}
       />
 
@@ -4168,8 +4178,8 @@ export function BookReader({
         >
           <span>
             {calloutMode
-              ? 'Callout mode: Tap anywhere on the PDF page to drop a margin callout pin.'
-              : 'Sticky pin mode: Tap anywhere on the PDF page to drop a sticky note pin.'}
+              ? 'Callout mode: Tap anywhere on the PDF page to place a margin callout dot.'
+              : 'Sticky sheet mode: Tap anywhere on the PDF page to place a sticky sheet.'}
           </span>
           <button
             type="button"
@@ -4694,7 +4704,7 @@ export function BookReader({
                     touchAction: tool === 'pan' ? 'pan-x pan-y' : 'none',
                   }}
                   className={`relative shrink-0 overflow-hidden rounded-lg border border-[#CFC7B9] bg-white shadow-[0_14px_40px_rgba(38,35,32,0.14)] select-none dark:border-[#2E2A24] ${
-                    calloutMode
+                    calloutMode || stickyPinMode
                       ? 'cursor-crosshair'
                       : tool === 'pan'
                       ? 'cursor-grab active:cursor-grabbing'
@@ -5021,39 +5031,41 @@ export function BookReader({
         </div>
 
         {/* Navigation Drawer */}
-        {drawerOpen && (
-          <ReaderNavigationDrawer
-            drawerTab={drawerTab}
-            onSelectTab={setDrawerTab}
-            onClose={() => setDrawerOpen(false)}
-            pageNumber={pageNumber}
-            pageCount={pageCount}
-            pageNote={pageDoc.pageNote}
-            saveLabel={saveLabel}
-            onChangePageNote={(next) => {
-              const now = Date.now();
-              const histKey = 'pageNote';
-              const pushHist =
-                lastCoalescedHistoryRef.current.key !== histKey ||
-                now - lastCoalescedHistoryRef.current.at > 900;
-              if (pushHist) {
-                lastCoalescedHistoryRef.current = { key: histKey, at: now };
-              }
-              commitPageDoc((prev) => ({ ...prev, pageNote: next }), pushHist);
-            }}
-            bookmarks={book.bookmarks}
-            annotatedPages={annotatedPages}
-            highlights={bookHighlights}
-            outline={outline}
-            outlineLoading={outlineLoading}
-            pdfDoc={pdfDoc}
-            rotation={globalRotation}
-            pageRotations={pageRotations}
-            onRotatePage={handleRotatePage}
-            tint={tint}
-            onJumpToPage={jumpToPage}
-          />
-        )}
+        <ReaderNavigationDrawer
+          open={drawerOpen}
+          drawerTab={drawerTab}
+          onSelectTab={setDrawerTab}
+          onClose={() => {
+            setDrawerOpen(false);
+            requestAnimationFrame(() => drawerToggleRef.current?.focus());
+          }}
+          pageNumber={pageNumber}
+          pageCount={pageCount}
+          pageNote={pageDoc.pageNote}
+          saveLabel={saveLabel}
+          onChangePageNote={(next) => {
+            const now = Date.now();
+            const histKey = 'pageNote';
+            const pushHist =
+              lastCoalescedHistoryRef.current.key !== histKey ||
+              now - lastCoalescedHistoryRef.current.at > 900;
+            if (pushHist) {
+              lastCoalescedHistoryRef.current = { key: histKey, at: now };
+            }
+            commitPageDoc((prev) => ({ ...prev, pageNote: next }), pushHist);
+          }}
+          bookmarks={book.bookmarks}
+          annotatedPages={annotatedPages}
+          highlights={bookHighlights}
+          outline={outline}
+          outlineLoading={outlineLoading}
+          pdfDoc={pdfDoc}
+          rotation={globalRotation}
+          pageRotations={pageRotations}
+          onRotatePage={handleRotatePage}
+          tint={tint}
+          onJumpToPage={jumpToPage}
+        />
       </div>
 
       {/* Portal: Rotate Whole PDF / Single Page Popover */}
