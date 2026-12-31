@@ -33,7 +33,7 @@ import {
 } from '@/lib/studySpaceEngine';
 import { generateId } from '@/lib/format';
 import { isCleanSingleTap } from '@/lib/readerView';
-import { shouldAllowAnnotationPointer } from '@/lib/stylusInput';
+import { resolveStylusPressure, shouldAllowAnnotationPointer } from '@/lib/stylusInput';
 import { StrokeLayer } from './StrokeLayer';
 import { RichTextNoteCard } from './RichTextNoteCard';
 
@@ -70,6 +70,8 @@ interface StudyCanvasSurfaceProps {
   customBackgroundStyle?: React.CSSProperties;
   testId?: string;
   emptyHint?: string;
+  onRequestPanTool?: () => void;
+  onFlushLocal?: () => void;
   onChange: (next: { strokes: StrokeAnnotation[]; textNotes: TextAnnotation[] }) => void;
 }
 
@@ -95,13 +97,17 @@ export function StudyCanvasSurface({
   customBackgroundStyle,
   testId,
   emptyHint,
+  onRequestPanTool,
+  onFlushLocal,
   onChange,
 }: StudyCanvasSurfaceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 340, height: 300 });
   const [activeStroke, setActiveStroke] = useState<StrokeAnnotation | null>(null);
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
+  const selectedTextIdRef = useRef<string | null>(null);
   const [newlyCreatedNoteId, setNewlyCreatedNoteId] = useState<string | null>(null);
+  const [showNextNoteHint, setShowNextNoteHint] = useState(false);
   const [ghostIds, setGhostIds] = useState<{
     strokeIds: Set<string>;
     textNoteIds: Set<string>;
@@ -124,6 +130,7 @@ export function StudyCanvasSurface({
     startX: number;
     startY: number;
     pt: Point2D;
+    hadSelectedNote: boolean;
     multiTouchOccurred: boolean;
   } | null>(null);
   const drawingRef = useRef<{
@@ -224,6 +231,14 @@ export function StudyCanvasSurface({
   useEffect(() => {
     textNotesRef.current = textNotes;
   }, [textNotes]);
+  useEffect(() => {
+    selectedTextIdRef.current = selectedTextId;
+  }, [selectedTextId]);
+  useEffect(() => {
+    if (activeTool.tool !== 'text' && showNextNoteHint) {
+      queueMicrotask(() => setShowNextNoteHint(false));
+    }
+  }, [activeTool.tool, showNextNoteHint]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -251,7 +266,7 @@ export function StudyCanvasSurface({
     return clampPoint({
       x: (e.clientX - rect.left) / rect.width,
       y: (e.clientY - rect.top) / rect.height,
-      p: e.pressure && e.pressure > 0 ? e.pressure : undefined,
+      p: resolveStylusPressure(e.pointerType, e.pressure),
     });
   };
 
@@ -275,10 +290,33 @@ export function StudyCanvasSurface({
       newNote.width = Math.max(newNote.width, 0.72);
     }
     const nextNotes = [...textNotesRef.current, newNote];
+    selectedTextIdRef.current = newNote.id;
     setSelectedTextId(newNote.id);
     setNewlyCreatedNoteId(newNote.id);
+    setShowNextNoteHint(false);
     commit(strokesRef.current, nextNotes);
   };
+
+  const finishEditingNote = useCallback(
+    (options?: { exitToPan?: boolean; showHint?: boolean }) => {
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLTextAreaElement) {
+        if (containerRef.current?.contains(document.activeElement)) {
+          document.activeElement.blur();
+        }
+      }
+      selectedTextIdRef.current = null;
+      setSelectedTextId(null);
+      setNewlyCreatedNoteId(null);
+      onFlushLocal?.();
+      if (options?.exitToPan) {
+        setShowNextNoteHint(false);
+        onRequestPanTool?.();
+      } else if (options?.showHint) {
+        setShowNextNoteHint(true);
+      }
+    },
+    [onFlushLocal, onRequestPanTool]
+  );
 
   const applyPointErase = (fromPt: Point2D, toPt: Point2D, seed: number) => {
     const radiusNorm = activeTool.eraserSize / 1000;
@@ -324,6 +362,7 @@ export function StudyCanvasSurface({
     if (!pt) return;
 
     if (activeTool.tool === 'text') {
+      const hadSelectedNote = selectedTextIdRef.current !== null;
       // Defer touch text creation to clean single-finger pointerup so pinching never drops a stray note
       if (e.pointerType === 'touch') {
         pendingTouchTextRef.current = {
@@ -331,8 +370,15 @@ export function StudyCanvasSurface({
           startX: e.clientX,
           startY: e.clientY,
           pt,
+          hadSelectedNote,
           multiTouchOccurred: false,
         };
+        return;
+      }
+      // Consume blank-canvas click while editing a note: finish & deselect instead of adding a second empty note
+      if (hadSelectedNote) {
+        e.preventDefault();
+        finishEditingNote({ showHint: true });
         return;
       }
       commitTextNoteAt(pt);
@@ -542,7 +588,11 @@ export function StudyCanvasSurface({
           pinchCooldownUntil: pinchCooldownUntilRef.current,
         })
       ) {
-        commitTextNoteAt(pendingText.pt);
+        if (pendingText.hadSelectedNote) {
+          finishEditingNote({ showHint: true });
+        } else {
+          commitTextNoteAt(pendingText.pt);
+        }
       }
       return;
     }
@@ -655,13 +705,20 @@ export function StudyCanvasSurface({
 
   const deleteNote = (id: string) => {
     const nextNotes = textNotesRef.current.filter((n) => n.id !== id);
-    if (selectedTextId === id) setSelectedTextId(null);
+    if (selectedTextIdRef.current === id) {
+      selectedTextIdRef.current = null;
+      setSelectedTextId(null);
+    }
+    if (newlyCreatedNoteId === id) setNewlyCreatedNoteId(null);
     commit(strokesRef.current, nextNotes);
   };
 
   const duplicateNote = (note: TextAnnotation) => {
     const dup = duplicateTextNote(note, getNextNoteZIndex(textNotesRef.current));
+    selectedTextIdRef.current = dup.id;
     setSelectedTextId(dup.id);
+    setNewlyCreatedNoteId(dup.id);
+    setShowNextNoteHint(false);
     commit(strokesRef.current, [...textNotesRef.current, dup]);
   };
 
@@ -756,7 +813,9 @@ export function StudyCanvasSurface({
             activeTool.eraserFilter.text
           }
           onSelect={() => {
+            selectedTextIdRef.current = note.id;
             setSelectedTextId(note.id);
+            setShowNextNoteHint(false);
             if (newlyCreatedNoteId === note.id) setNewlyCreatedNoteId(null);
           }}
           onUpdate={(patch) => updateNote(note.id, patch)}
@@ -764,8 +823,23 @@ export function StudyCanvasSurface({
           onDuplicate={() => duplicateNote(note)}
           onBringFront={() => updateNote(note.id, { zIndex: getNextNoteZIndex(textNotesRef.current) })}
           onSendBack={() => updateNote(note.id, { zIndex: 0 })}
+          onDone={() => finishEditingNote({ exitToPan: true })}
+          onBlur={() => onFlushLocal?.()}
         />
       ))}
+
+      {showNextNoteHint && activeTool.tool === 'text' && !selectedTextId && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="next-note-hint"
+          className="pointer-events-none absolute right-2 bottom-2 left-2 flex justify-center"
+        >
+          <span className="rounded-full border border-[#D4CCC0] bg-[#FCFBF8]/95 px-2.5 py-1 text-[10.5px] font-medium text-[#4A443C] shadow-sm dark:border-[#2E2A24] dark:bg-[#1B1916]/95 dark:text-[#D9D2C7]">
+            Text tool active — click anywhere to add a new note
+          </span>
+        </div>
+      )}
     </div>
   );
 }

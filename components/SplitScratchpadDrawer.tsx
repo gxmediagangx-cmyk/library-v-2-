@@ -90,6 +90,8 @@ interface SplitScratchpadDrawerProps {
   onReorderUnifiedSheet?: (sheetId: string, dir: -1 | 1) => void;
   onArchiveUnifiedSheet?: (sheetId: string) => void;
   onInteract?: () => void;
+  onRequestPanTool?: () => void;
+  onFlushLocal?: () => void;
   onChange: (next: ScratchpadData) => void;
   onClose: () => void;
 }
@@ -126,6 +128,8 @@ export function SplitScratchpadDrawer({
   onReorderUnifiedSheet,
   onArchiveUnifiedSheet,
   onInteract,
+  onRequestPanTool,
+  onFlushLocal,
   onChange,
   onClose,
 }: SplitScratchpadDrawerProps) {
@@ -1362,6 +1366,8 @@ export function SplitScratchpadDrawer({
                   darkMode={darkMode}
                   activeTool={activeTool}
                   emptyHint={`White ${activeSheet.paperStyle} sheet (${activeSheet.title}) · Pen, Highlight, Eraser & Text ready`}
+                  onRequestPanTool={onRequestPanTool}
+                  onFlushLocal={onFlushLocal}
                   onChange={({ strokes, textNotes }) => updateActiveSheet({ strokes, textNotes })}
                 />
               </div>

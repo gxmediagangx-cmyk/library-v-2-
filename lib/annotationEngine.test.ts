@@ -218,3 +218,19 @@ test('snapHighlighterToTextBounds respects non-default pageAspect', () => {
   assert.ok(Math.abs(snapped.points[0].y - 0.41) < 0.001);
 });
 
+test('simplifyStrokePoints respects pageAspect for vertical spacing', () => {
+  const vertical = [
+    { x: 0.5, y: 0.1 },
+    { x: 0.5, y: 0.1012 },
+    { x: 0.5, y: 0.1024 },
+    { x: 0.5, y: 0.2 },
+  ];
+  // Portrait (1.294): 0.0012 * 1.294 = 0.00155 >= 0.0014 -> keeps intermediate points
+  const portrait = simplifyStrokePoints(vertical, 0.0014, 1.294);
+  assert.equal(portrait.length, 4);
+  // Landscape (1 / 1.294): 0.0012 * 0.773 = 0.00093 < 0.0014 -> thins point [1]
+  const landscape = simplifyStrokePoints(vertical, 0.0014, 1 / 1.294);
+  assert.equal(landscape.length, 3);
+});
+
+

@@ -133,6 +133,11 @@ import {
   type TextStyleDefaults,
 } from '@/lib/studySpaceEngine';
 import {
+  sameRecordOutsideKeys,
+  shouldCoalesceNotebookTextHistory,
+  type NotebookTextHistoryState,
+} from '@/lib/notebookEngine';
+import {
   analyzeSheetHeightShrink,
   applySheetHistorySnapshot,
   createSheetHistorySnapshot,
@@ -204,7 +209,7 @@ import {
   verifyDriveFileExists,
 } from '@/lib/googleDrive';
 import { decideAutoRestoreOnOpen } from '@/lib/deviceStorage';
-import { evaluatePointerInput } from '@/lib/stylusInput';
+import { evaluatePointerInput, resolveStylusPressure } from '@/lib/stylusInput';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 interface BookReaderProps {
@@ -717,6 +722,48 @@ export function BookReader({
   } | null>(null);
   const userIdRef = useRef<string | null>(userId);
   const lastCoalescedHistoryRef = useRef<{ key: string; at: number }>({ key: '', at: 0 });
+  const lastPageTextHistoryRef = useRef<NotebookTextHistoryState>({
+    sheetId: '',
+    noteId: null,
+    at: 0,
+  });
+  const lastSheetTextHistoryRef = useRef<NotebookTextHistoryState>({
+    sheetId: '',
+    noteId: null,
+    at: 0,
+  });
+  const lastStickyTextHistoryRef = useRef<NotebookTextHistoryState>({
+    sheetId: '',
+    noteId: null,
+    at: 0,
+  });
+  const lastMarginTextHistoryRef = useRef<NotebookTextHistoryState>({
+    sheetId: '',
+    noteId: null,
+    at: 0,
+  });
+  const lastScratchpadTextHistoryRef = useRef<NotebookTextHistoryState>({
+    sheetId: '',
+    noteId: null,
+    at: 0,
+  });
+  const resetPageTextHistoryRefs = useCallback(
+    (except?: 'page' | 'sticky' | 'margin' | 'scratchpad') => {
+      if (except !== 'page') {
+        lastPageTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+      }
+      if (except !== 'sticky') {
+        lastStickyTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+      }
+      if (except !== 'margin') {
+        lastMarginTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+      }
+      if (except !== 'scratchpad') {
+        lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+      }
+    },
+    []
+  );
   const [lastArchivedToast, setLastArchivedToast] = useState<SolvingSheetRecord | null>(null);
   const pendingSheetDocsRef = useRef<Map<string, SolvingSheetRecord>>(new Map());
   const sheetLocalTimersRef = useRef<Map<string, number>>(new Map());
@@ -814,6 +861,12 @@ export function BookReader({
   // Interactive drawing refs/states
   const [activeStroke, setActiveStroke] = useState<StrokeAnnotation | null>(null);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const selectedNoteIdRef = useRef<string | null>(null);
+  const [newlyCreatedNoteId, setNewlyCreatedNoteId] = useState<string | null>(null);
+  const [showNextNoteHint, setShowNextNoteHint] = useState(false);
+  useEffect(() => {
+    selectedNoteIdRef.current = selectedNoteId;
+  }, [selectedNoteId]);
   const [selectedHighlight, setSelectedHighlight] = useState<{
     strokeId: string;
     rect: { left: number; top: number; bottom: number; width: number };
@@ -851,6 +904,7 @@ export function BookReader({
         startX: number;
         startY: number;
         pt: Point2D;
+        hadSelectedNote: boolean;
         multiTouchOccurred: boolean;
       }
     | null
@@ -956,6 +1010,8 @@ export function BookReader({
     pendingTapRef.current = null;
     setSelectedHighlight(null);
     setSelectedNoteId(null);
+    setNewlyCreatedNoteId(null);
+    setShowNextNoteHint(false);
   }, [setSelectedHighlight, setSelectedNoteId]);
 
   const cancelPreviewRaf = useCallback(() => {
@@ -1066,6 +1122,25 @@ export function BookReader({
       }
     }
     setSaveLabel(anyError ? 'Offline' : 'Saved');
+  }, []);
+
+  // Local-only flush for Done/blur: persists dirty page doc to IndexedDB without triggering immediate cloud writes.
+  const flushLocalPageSaveOnly = useCallback(() => {
+    const cur = pageDocRef.current;
+    const dirty = dirtyPageDocsRef.current.get(cur.id);
+    if (!dirty) return;
+    void putLocalPageAnnotation(dirty)
+      .then(() => {
+        setAnnotationTick((t) => t + 1);
+        if (hasPageAnnotationContent(dirty)) {
+          setAnnotatedPages((prev) =>
+            prev.includes(dirty.pageNumber)
+              ? prev
+              : [...prev, dirty.pageNumber].sort((a, b) => a - b)
+          );
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   const schedulePageSave = useCallback(
@@ -1182,6 +1257,23 @@ export function BookReader({
     }
   }, [userId]);
 
+  // Local-only flush for Done/blur on solving sheets: persists dirty sheet to IndexedDB without immediate cloud writes.
+  const flushLocalSheetSaveOnly = useCallback((sheetId: string) => {
+    const dirty = pendingSheetDocsRef.current.get(sheetId);
+    if (!dirty) return;
+    void putLocalSolvingSheet(dirty)
+      .then(() => {
+        if (!dirty.archived) {
+          setAnnotatedPages((prev) =>
+            prev.includes(dirty.pageNumber)
+              ? prev
+              : [...prev, dirty.pageNumber].sort((a, b) => a - b)
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
   const scheduleSheetSave = useCallback(
     (sheet: SolvingSheetRecord) => {
       pendingSheetDocsRef.current.set(sheet.id, sheet);
@@ -1273,7 +1365,12 @@ export function BookReader({
   }, [flushPendingLastPagePatch, flushPendingPageSave, flushPendingSheetSaves]);
 
   const commitPageDoc = useCallback(
-    (updater: (prev: PageAnnotationDoc) => PageAnnotationDoc, pushHistory = true) => {
+    (
+      updater: (prev: PageAnnotationDoc) => PageAnnotationDoc,
+      pushHistory = true,
+      options?: { preserveTextHistory?: 'page' | 'sticky' | 'margin' | 'scratchpad' }
+    ) => {
+      resetPageTextHistoryRefs(options?.preserveTextHistory);
       const prev = pageDocRef.current;
       const next = {
         ...updater(prev),
@@ -1289,12 +1386,13 @@ export function BookReader({
       setLastEditedSurface({ kind: 'pdf' });
       schedulePageSave(next);
     },
-    [schedulePageSave, setLastEditedSurface, userId]
+    [resetPageTextHistoryRefs, schedulePageSave, setLastEditedSurface, userId]
   );
 
   const handleUndoPage = useCallback(() => {
     const stack = undoStackRef.current;
     if (stack.length === 0) return;
+    resetPageTextHistoryRefs();
     const previous = stack[stack.length - 1];
     const current = pageDocRef.current;
     setUndoStack((s) => s.slice(0, -1));
@@ -1303,11 +1401,12 @@ export function BookReader({
     pageDocRef.current = restored;
     setPageDoc(restored);
     schedulePageSave(restored);
-  }, [schedulePageSave]);
+  }, [resetPageTextHistoryRefs, schedulePageSave]);
 
   const handleRedoPage = useCallback(() => {
     const stack = redoStackRef.current;
     if (stack.length === 0) return;
+    resetPageTextHistoryRefs();
     const nextDoc = stack[stack.length - 1];
     const current = pageDocRef.current;
     setRedoStack((s) => s.slice(0, -1));
@@ -1316,7 +1415,7 @@ export function BookReader({
     pageDocRef.current = restored;
     setPageDoc(restored);
     schedulePageSave(restored);
-  }, [schedulePageSave]);
+  }, [resetPageTextHistoryRefs, schedulePageSave]);
 
   const handleUndoSheet = useCallback(
     (sheetId: string) => {
@@ -1327,6 +1426,7 @@ export function BookReader({
           ? pinnedSheetRef.current
           : allMergedSheetsRef.current.find((s) => s.id === sheetId);
       if (!target) return;
+      lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
       const previous = stack[stack.length - 1];
       sheetUndoStacksRef.current.set(sheetId, stack.slice(0, -1));
       const redoStackForSheet = sheetRedoStacksRef.current.get(sheetId) || [];
@@ -1369,6 +1469,7 @@ export function BookReader({
           ? pinnedSheetRef.current
           : allMergedSheetsRef.current.find((s) => s.id === sheetId);
       if (!target) return;
+      lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
       const nextSnap = stack[stack.length - 1];
       sheetRedoStacksRef.current.set(sheetId, stack.slice(0, -1));
       const undoStackForSheet = sheetUndoStacksRef.current.get(sheetId) || [];
@@ -1497,14 +1598,38 @@ export function BookReader({
         pinnedSheetRef.current?.id === updated.id
           ? pinnedSheetRef.current
           : allMergedSheetsRef.current.find((s) => s.id === updated.id);
+      const now = Date.now();
+      let pushHist = shouldRecord && Boolean(previous);
       if (shouldRecord && previous) {
-        const undoForSheet = sheetUndoStacksRef.current.get(updated.id) || [];
-        sheetUndoStacksRef.current.set(
-          updated.id,
-          pushSheetHistorySnapshot(undoForSheet, createSheetHistorySnapshot(previous), MAX_UNDO)
+        const onlyContentChanged = sameRecordOutsideKeys(
+          previous as unknown as Record<string, unknown>,
+          updated as unknown as Record<string, unknown>,
+          ['strokes', 'textNotes', 'updatedAt', 'ownerId']
         );
-        sheetRedoStacksRef.current.set(updated.id, []);
-        syncSheetHistoryCounts(updated.id);
+        if (onlyContentChanged) {
+          const { coalesce, nextLast } = shouldCoalesceNotebookTextHistory({
+            sheetId: updated.id,
+            prevStrokes: previous.strokes,
+            nextStrokes: updated.strokes,
+            prevNotes: previous.textNotes,
+            nextNotes: updated.textNotes,
+            last: lastSheetTextHistoryRef.current,
+            now,
+          });
+          lastSheetTextHistoryRef.current = nextLast;
+          pushHist = !coalesce;
+        } else {
+          lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+        }
+        if (pushHist) {
+          const undoForSheet = sheetUndoStacksRef.current.get(updated.id) || [];
+          sheetUndoStacksRef.current.set(
+            updated.id,
+            pushSheetHistorySnapshot(undoForSheet, createSheetHistorySnapshot(previous), MAX_UNDO)
+          );
+          sheetRedoStacksRef.current.set(updated.id, []);
+          syncSheetHistoryCounts(updated.id);
+        }
       }
       const stamped: SolvingSheetRecord = {
         ...updated,
@@ -2091,11 +2216,23 @@ export function BookReader({
       }
       void flushPendingPageSave();
       void flushPendingSheetSaves();
+      resetPageTextHistoryRefs();
+      lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+      setSelectedNoteId(null);
+      setNewlyCreatedNoteId(null);
+      setShowNextNoteHint(false);
       setPageNumber(nextPage);
       setPageInput(String(nextPage));
       scheduleLastPagePatch(nextPage);
     },
-    [flushPendingPageSave, flushPendingSheetSaves, pageCount, scheduleLastPagePatch, viewMode]
+    [
+      flushPendingPageSave,
+      flushPendingSheetSaves,
+      pageCount,
+      resetPageTextHistoryRefs,
+      scheduleLastPagePatch,
+      viewMode,
+    ]
   );
 
   // Fade laser trails smoothly
@@ -2193,9 +2330,38 @@ export function BookReader({
       }
       setTool(next);
       setSelectedHighlight(null);
-      if (next !== 'text') setStickyPinMode(false);
+      if (next !== 'text') {
+        setStickyPinMode(false);
+        setShowNextNoteHint(false);
+      }
     },
     [setSelectedHighlight]
+  );
+
+  const finishEditingPdfNote = useCallback(
+    (opts?: { exitToPan?: boolean; showHint?: boolean }) => {
+      const stageEl = stageContainerRef.current;
+      if (stageEl) {
+        const activeEl = document.activeElement;
+        if (
+          activeEl instanceof HTMLElement &&
+          stageEl.contains(activeEl) &&
+          (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT')
+        ) {
+          activeEl.blur();
+        }
+      }
+      setSelectedNoteId(null);
+      setNewlyCreatedNoteId(null);
+      flushLocalPageSaveOnly();
+      if (opts?.exitToPan) {
+        setShowNextNoteHint(false);
+        selectTool('pan');
+      } else if (opts?.showHint) {
+        setShowNextNoteHint(true);
+      }
+    },
+    [flushLocalPageSaveOnly, selectTool]
   );
 
   // Convert client pointer to canonical unrotated 0..1 page coordinates
@@ -2314,8 +2480,13 @@ export function BookReader({
           startX: e.clientX,
           startY: e.clientY,
           pt,
+          hadSelectedNote: selectedNoteIdRef.current !== null,
           multiTouchOccurred: false,
         };
+        return;
+      }
+      if (selectedNoteIdRef.current !== null) {
+        finishEditingPdfNote({ showHint: true });
         return;
       }
       const note = createRichTextNote(
@@ -2328,6 +2499,8 @@ export function BookReader({
         ...prev,
         textNotes: [...prev.textNotes, note],
       }));
+      setShowNextNoteHint(false);
+      setNewlyCreatedNoteId(note.id);
       setSelectedNoteId(note.id);
       return;
     }
@@ -2464,8 +2637,8 @@ export function BookReader({
     // Pen or Highlighter stroke start
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : undefined;
-    const firstPt: Point2D = pressure ? { ...pt, p: pressure } : pt;
+    const pressure = resolveStylusPressure(e.pointerType, e.pressure);
+    const firstPt: Point2D = pressure !== undefined ? { ...pt, p: pressure } : pt;
     drawStateRef.current = {
       kind: 'stroke',
       pointerId: e.pointerId,
@@ -2580,7 +2753,13 @@ export function BookReader({
           ds.eraserPushedHistory = true;
         }
         if (eraserFilter.text) {
-          const hitNote = findTextNoteAt(pageDocRef.current.textNotes, pt.x, pt.y, radius);
+          const hitNote = findTextNoteAt(
+            pageDocRef.current.textNotes,
+            pt.x,
+            pt.y,
+            radius,
+            pageAspect
+          );
           if (hitNote) {
             commitPageDoc(
               (prev) => ({
@@ -2636,8 +2815,8 @@ export function BookReader({
     }
 
     if (ds.kind === 'stroke' && ds.startPt) {
-      const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : undefined;
-      const nextPt: Point2D = pressure ? { ...pt, p: pressure } : pt;
+      const pressure = resolveStylusPressure(e.pointerType, e.pressure);
+      const nextPt: Point2D = pressure !== undefined ? { ...pt, p: pressure } : pt;
       const isHl = tool === 'highlighter';
       const cur = activeStrokeRef.current;
 
@@ -2724,6 +2903,10 @@ export function BookReader({
       });
       if (pendingTap.kind === 'text') {
         if (isTap) {
+          if (pendingTap.hadSelectedNote) {
+            finishEditingPdfNote({ showHint: true });
+            return;
+          }
           const note = createRichTextNote(
             pendingTap.pt.x,
             pendingTap.pt.y,
@@ -2734,6 +2917,8 @@ export function BookReader({
             ...prev,
             textNotes: [...prev.textNotes, note],
           }));
+          setShowNextNoteHint(false);
+          setNewlyCreatedNoteId(note.id);
           setSelectedNoteId(note.id);
         }
         return;
@@ -2927,13 +3112,16 @@ export function BookReader({
         !isHl && penShape !== 'free'
           ? buildShapePoints(penShape, startPt, lastPt, e.shiftKey, pageAspect)
           : !isHl
-          ? simplifyStrokePoints(smoothPoints(rawPoints, penSmoothing), 0.0012)
-          : simplifyStrokePoints(rawPoints, 0.0016);
+          ? simplifyStrokePoints(smoothPoints(rawPoints, penSmoothing), 0.0012, pageAspect)
+          : simplifyStrokePoints(rawPoints, 0.0016, pageAspect);
 
       if (finalPoints.length === 0) return;
 
       const autoLine =
-        !isHl && penShape === 'free' && finalPoints.length >= 6 && isStrokeStraightLineCandidate(finalPoints);
+        !isHl &&
+        penShape === 'free' &&
+        finalPoints.length >= 6 &&
+        isStrokeStraightLineCandidate(finalPoints, pageAspect);
 
       const created: StrokeAnnotation = {
         id: generateId(isHl ? 'hl' : 'stk'),
@@ -2987,8 +3175,11 @@ export function BookReader({
         e.preventDefault();
         jumpToPage(stepPageByMode(pageNumberRef.current, pageCount, 'prev', viewMode, coverOffset));
       } else if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
         setSelectedHighlight(null);
         setSelectedNoteId(null);
+        setNewlyCreatedNoteId(null);
+        setShowNextNoteHint(false);
         setCalloutMode(false);
         setStickyPinMode(false);
         if (drawerOpen) {
@@ -4452,6 +4643,8 @@ export function BookReader({
                   darkMode={darkMode}
                   activeTool={activeToolConfig}
                   emptyHint={`${selectedUnifiedSheet.title} · ${selectedUnifiedSheet.paperStyle} solving sheet for page ${pageNumber}`}
+                  onRequestPanTool={() => selectTool('pan')}
+                  onFlushLocal={() => flushLocalSheetSaveOnly(selectedUnifiedSheet.id)}
                   onChange={({ strokes, textNotes }) =>
                     handleUpdateUnifiedSheet({
                       ...selectedUnifiedSheet,
@@ -4655,12 +4848,42 @@ export function BookReader({
                     heightPx={canvasDims.height}
                     darkMode={darkMode}
                     activeTool={activeToolConfig}
-                    onChange={(next) =>
-                      commitPageDoc((prev) => ({
-                        ...prev,
-                        margins: { ...prev.margins, left: next },
-                      }))
-                    }
+                    onRequestPanTool={() => selectTool('pan')}
+                    onFlushLocal={flushLocalPageSaveOnly}
+                    onChange={(next) => {
+                      const now = Date.now();
+                      const prevDoc = pageDocRef.current;
+                      const prevMargin = prevDoc.margins?.left || createEmptyMargin();
+                      const metaSame = sameRecordOutsideKeys(
+                        prevMargin as unknown as Record<string, unknown>,
+                        next as unknown as Record<string, unknown>,
+                        ['strokes', 'textNotes']
+                      );
+                      let pushHist = true;
+                      if (metaSame) {
+                        const { coalesce, nextLast } = shouldCoalesceNotebookTextHistory({
+                          sheetId: 'margin:left',
+                          prevStrokes: prevMargin.strokes,
+                          nextStrokes: next.strokes,
+                          prevNotes: prevMargin.textNotes,
+                          nextNotes: next.textNotes,
+                          last: lastMarginTextHistoryRef.current,
+                          now,
+                        });
+                        lastMarginTextHistoryRef.current = nextLast;
+                        pushHist = !coalesce;
+                      } else {
+                        lastMarginTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+                      }
+                      commitPageDoc(
+                        (prev) => ({
+                          ...prev,
+                          margins: { ...prev.margins, left: next },
+                        }),
+                        pushHist,
+                        { preserveTextHistory: 'margin' }
+                      );
+                    }}
                     onClose={() =>
                       commitPageDoc((prev) => ({
                         ...prev,
@@ -4804,11 +5027,20 @@ export function BookReader({
                         stageWidth={canvasDims.width}
                         stageHeight={canvasDims.height}
                         isSelected={selectedNoteId === note.id}
+                        autoFocus={newlyCreatedNoteId === note.id}
                         isGhost={Boolean(ghostTextNoteIds?.has(note.id))}
                         eraserDeletesOnDown={
                           tool === 'eraser' && eraserMode === 'stroke' && eraserFilter.text
                         }
-                        onSelect={() => setSelectedNoteId(note.id)}
+                        onSelect={() => {
+                          setShowNextNoteHint(false);
+                          if (newlyCreatedNoteId && newlyCreatedNoteId !== note.id) {
+                            setNewlyCreatedNoteId(null);
+                          }
+                          setSelectedNoteId(note.id);
+                        }}
+                        onDone={() => finishEditingPdfNote({ exitToPan: true })}
+                        onBlur={flushLocalPageSaveOnly}
                         onUpdate={(patch) => {
                           const mappedPatch = { ...patch };
                           if (patch.x !== undefined || patch.y !== undefined) {
@@ -4823,13 +5055,20 @@ export function BookReader({
                             mappedPatch.y = Math.max(0, Math.min(0.95, nextCanonical.y));
                           }
                           const now = Date.now();
-                          const histKey = `note:${note.id}`;
-                          const pushHist =
-                            lastCoalescedHistoryRef.current.key !== histKey ||
-                            now - lastCoalescedHistoryRef.current.at > 900;
-                          if (pushHist) {
-                            lastCoalescedHistoryRef.current = { key: histKey, at: now };
-                          }
+                          const prevDoc = pageDocRef.current;
+                          const nextNotes = prevDoc.textNotes.map((n) =>
+                            n.id === note.id ? { ...n, ...mappedPatch, updatedAt: now } : n
+                          );
+                          const { coalesce, nextLast } = shouldCoalesceNotebookTextHistory({
+                            sheetId: `page:${pageNumberRef.current}`,
+                            prevStrokes: prevDoc.strokes,
+                            nextStrokes: prevDoc.strokes,
+                            prevNotes: prevDoc.textNotes,
+                            nextNotes,
+                            last: lastPageTextHistoryRef.current,
+                            now,
+                          });
+                          lastPageTextHistoryRef.current = nextLast;
                           commitPageDoc(
                             (prev) => ({
                               ...prev,
@@ -4837,7 +5076,8 @@ export function BookReader({
                                 n.id === note.id ? { ...n, ...mappedPatch, updatedAt: now } : n
                               ),
                             }),
-                            pushHist
+                            !coalesce,
+                            { preserveTextHistory: 'page' }
                           );
                         }}
                         onDelete={() => {
@@ -4846,6 +5086,7 @@ export function BookReader({
                             textNotes: prev.textNotes.filter((n) => n.id !== note.id),
                           }));
                           if (selectedNoteId === note.id) setSelectedNoteId(null);
+                          if (newlyCreatedNoteId === note.id) setNewlyCreatedNoteId(null);
                         }}
                         onDuplicate={() => {
                           const copy = duplicateTextNote(
@@ -4856,6 +5097,8 @@ export function BookReader({
                             ...prev,
                             textNotes: [...prev.textNotes, copy],
                           }));
+                          setShowNextNoteHint(false);
+                          setNewlyCreatedNoteId(copy.id);
                           setSelectedNoteId(copy.id);
                         }}
                         onBringFront={() =>
@@ -4892,29 +5135,60 @@ export function BookReader({
                         stageHeight={canvasDims.height}
                         darkMode={darkMode}
                         activeTool={activeToolConfig}
+                        onRequestPanTool={() => selectTool('pan')}
+                        onFlushLocal={flushLocalPageSaveOnly}
                         onChange={(next) => {
                           const canon = unrotatePointNorm(
                             { x: next.x, y: next.y },
                             currentPageRotation
                           );
                           const now = Date.now();
-                          const histKey = `sticky:${sheet.id}`;
-                          const pushHist =
-                            lastCoalescedHistoryRef.current.key !== histKey ||
-                            now - lastCoalescedHistoryRef.current.at > 900;
-                          if (pushHist) {
-                            lastCoalescedHistoryRef.current = { key: histKey, at: now };
+                          const prevDoc = pageDocRef.current;
+                          const prevSheet = (prevDoc.stickySheets || []).find(
+                            (s) => s.id === sheet.id
+                          );
+                          const nextCanonical: StickySheetAnnotation = {
+                            ...next,
+                            x: canon.x,
+                            y: canon.y,
+                            updatedAt: now,
+                          };
+                          let pushHist = true;
+                          if (prevSheet) {
+                            const metaSame = sameRecordOutsideKeys(
+                              prevSheet as unknown as Record<string, unknown>,
+                              nextCanonical as unknown as Record<string, unknown>,
+                              ['strokes', 'textNotes', 'updatedAt']
+                            );
+                            if (metaSame) {
+                              const { coalesce, nextLast } = shouldCoalesceNotebookTextHistory({
+                                sheetId: `sticky:${sheet.id}`,
+                                prevStrokes: prevSheet.strokes,
+                                nextStrokes: nextCanonical.strokes,
+                                prevNotes: prevSheet.textNotes,
+                                nextNotes: nextCanonical.textNotes,
+                                last: lastStickyTextHistoryRef.current,
+                                now,
+                              });
+                              lastStickyTextHistoryRef.current = nextLast;
+                              pushHist = !coalesce;
+                            } else {
+                              lastStickyTextHistoryRef.current = {
+                                sheetId: '',
+                                noteId: null,
+                                at: 0,
+                              };
+                            }
                           }
                           commitPageDoc(
                             (prev) => ({
                               ...prev,
                               stickySheets: (prev.stickySheets || []).map((s) =>
-                                s.id === sheet.id
-                                  ? { ...next, x: canon.x, y: canon.y, updatedAt: now }
-                                  : s
+                                s.id === sheet.id ? nextCanonical : s
                               ),
                             }),
-                            pushHist
+                            pushHist,
+                            { preserveTextHistory: 'sticky' }
                           );
                         }}
                         onDelete={() =>
@@ -4926,6 +5200,17 @@ export function BookReader({
                       />
                     );
                   })}
+
+                  {tool === 'text' && !selectedNoteId && showNextNoteHint && (
+                    <div
+                      data-testid="next-note-hint"
+                      role="status"
+                      aria-live="polite"
+                      className="pointer-events-none absolute top-3 left-1/2 z-30 -translate-x-1/2 rounded-full border border-[#1F3F36]/20 bg-[#FAF8F4]/95 px-3 py-1 text-[11px] font-medium text-[#1F3F36] shadow-sm backdrop-blur dark:border-[#C9A96E]/30 dark:bg-[#191714]/95 dark:text-[#C9A96E]"
+                    >
+                      Text tool active — click anywhere to add a new note
+                    </div>
+                  )}
                 </div>
 
                 {viewMode === 'spread' &&
@@ -4952,12 +5237,42 @@ export function BookReader({
                     heightPx={canvasDims.height}
                     darkMode={darkMode}
                     activeTool={activeToolConfig}
-                    onChange={(next) =>
-                      commitPageDoc((prev) => ({
-                        ...prev,
-                        margins: { ...prev.margins, right: next },
-                      }))
-                    }
+                    onRequestPanTool={() => selectTool('pan')}
+                    onFlushLocal={flushLocalPageSaveOnly}
+                    onChange={(next) => {
+                      const now = Date.now();
+                      const prevDoc = pageDocRef.current;
+                      const prevMargin = prevDoc.margins?.right || createEmptyMargin();
+                      const metaSame = sameRecordOutsideKeys(
+                        prevMargin as unknown as Record<string, unknown>,
+                        next as unknown as Record<string, unknown>,
+                        ['strokes', 'textNotes']
+                      );
+                      let pushHist = true;
+                      if (metaSame) {
+                        const { coalesce, nextLast } = shouldCoalesceNotebookTextHistory({
+                          sheetId: 'margin:right',
+                          prevStrokes: prevMargin.strokes,
+                          nextStrokes: next.strokes,
+                          prevNotes: prevMargin.textNotes,
+                          nextNotes: next.textNotes,
+                          last: lastMarginTextHistoryRef.current,
+                          now,
+                        });
+                        lastMarginTextHistoryRef.current = nextLast;
+                        pushHist = !coalesce;
+                      } else {
+                        lastMarginTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+                      }
+                      commitPageDoc(
+                        (prev) => ({
+                          ...prev,
+                          margins: { ...prev.margins, right: next },
+                        }),
+                        pushHist,
+                        { preserveTextHistory: 'margin' }
+                      );
+                    }}
                     onClose={() =>
                       commitPageDoc((prev) => ({
                         ...prev,
@@ -5022,7 +5337,74 @@ export function BookReader({
           onInteract={() => {
             lastInteractedPaneRef.current = 'split';
           }}
-          onChange={(next) => commitPageDoc((prev) => ({ ...prev, scratchpad: next }))}
+          onRequestPanTool={() => selectTool('pan')}
+          onFlushLocal={() => {
+            if (activeSplitSheetId) flushLocalSheetSaveOnly(activeSplitSheetId);
+            else flushLocalPageSaveOnly();
+          }}
+          onChange={(next) => {
+            const now = Date.now();
+            const prevPad = pageDocRef.current.scratchpad;
+            let pushHist = true;
+            if (
+              prevPad &&
+              prevPad.sheets &&
+              next.sheets &&
+              sameRecordOutsideKeys(
+                prevPad as unknown as Record<string, unknown>,
+                next as unknown as Record<string, unknown>,
+                ['sheets']
+              ) &&
+              prevPad.sheets.length === next.sheets.length
+            ) {
+              const prevSheets = prevPad.sheets;
+              const nextSheets = next.sheets;
+              let changedIdx = -1;
+              let multi = false;
+              for (let i = 0; i < prevSheets.length; i++) {
+                if (prevSheets[i] !== nextSheets[i]) {
+                  if (changedIdx !== -1) {
+                    multi = true;
+                    break;
+                  }
+                  changedIdx = i;
+                }
+              }
+              if (!multi && changedIdx >= 0) {
+                const prevSheet = prevSheets[changedIdx];
+                const nextSheet = nextSheets[changedIdx];
+                if (
+                  prevSheet.id === nextSheet.id &&
+                  sameRecordOutsideKeys(
+                    prevSheet as unknown as Record<string, unknown>,
+                    nextSheet as unknown as Record<string, unknown>,
+                    ['strokes', 'textNotes']
+                  )
+                ) {
+                  const { coalesce, nextLast } = shouldCoalesceNotebookTextHistory({
+                    sheetId: `scratchpad:${nextSheet.id}`,
+                    prevStrokes: prevSheet.strokes,
+                    nextStrokes: nextSheet.strokes,
+                    prevNotes: prevSheet.textNotes,
+                    nextNotes: nextSheet.textNotes,
+                    last: lastScratchpadTextHistoryRef.current,
+                    now,
+                  });
+                  lastScratchpadTextHistoryRef.current = nextLast;
+                  pushHist = !coalesce;
+                } else {
+                  lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+                }
+              } else {
+                lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+              }
+            } else {
+              lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+            }
+            commitPageDoc((prev) => ({ ...prev, scratchpad: next }), pushHist, {
+              preserveTextHistory: 'scratchpad',
+            });
+          }}
           onClose={() => {
             setSplitOpen(false);
             lastInteractedPaneRef.current = 'pdf';

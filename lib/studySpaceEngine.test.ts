@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   analyzeSheetHeightShrink,
+  computeClampedPopoverPosition,
   computeStickyPanelLayout,
   createRichTextNote,
   createScratchpadSheet,
@@ -370,3 +371,68 @@ test('splitOversizedStroke splits long freehand strokes with 1-point overlap and
   const arabicBytes = estimatePayloadBytes({ text: 'مرحبا' });
   assert.ok(arabicBytes > asciiBytes);
 });
+
+test('computeClampedPopoverPosition keeps popovers on screen at desktop, narrow, and short viewports', () => {
+  // Desktop below anchor
+  const desktop = computeClampedPopoverPosition({
+    anchorTop: 100,
+    anchorBottom: 132,
+    anchorLeft: 400,
+    anchorRight: 432,
+    preferredWidth: 280,
+    preferredHeight: 300,
+    viewportWidth: 1280,
+    viewportHeight: 800,
+    align: 'left',
+  });
+  assert.equal(desktop.left, 400);
+  assert.equal(desktop.top, 140);
+  assert.ok(desktop.maxHeight >= 300);
+
+  // Narrow viewport clamps right edge and shrinks width if needed
+  const narrow = computeClampedPopoverPosition({
+    anchorTop: 80,
+    anchorBottom: 112,
+    anchorLeft: 320,
+    anchorRight: 356,
+    preferredWidth: 320,
+    preferredHeight: 280,
+    viewportWidth: 375,
+    viewportHeight: 812,
+    align: 'right',
+  });
+  assert.ok(narrow.left >= 12);
+  assert.ok(narrow.left + narrow.width <= 375 - 12);
+
+  // Anchor near bottom flips above when more room exists above
+  const flipped = computeClampedPopoverPosition({
+    anchorTop: 680,
+    anchorBottom: 712,
+    anchorLeft: 200,
+    anchorRight: 240,
+    preferredWidth: 260,
+    preferredHeight: 320,
+    viewportWidth: 1280,
+    viewportHeight: 740,
+    align: 'left',
+  });
+  assert.ok(flipped.top >= 12);
+  assert.ok(flipped.top < 680);
+  assert.ok(flipped.top + flipped.maxHeight <= 680);
+
+  // Short viewport constrains maxHeight inside safe margins
+  const shortVp = computeClampedPopoverPosition({
+    anchorTop: 200,
+    anchorBottom: 232,
+    anchorLeft: 100,
+    anchorRight: 140,
+    preferredWidth: 260,
+    preferredHeight: 460,
+    viewportWidth: 390,
+    viewportHeight: 420,
+    align: 'left',
+  });
+  assert.ok(shortVp.top >= 12);
+  assert.ok(shortVp.top + shortVp.maxHeight <= 420 - 12);
+});
+

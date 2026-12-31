@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -10,6 +10,7 @@ import {
   Feather,
   Hand,
   Minus,
+  MoreHorizontal,
   MoveHorizontal,
   PenTool,
   Pencil,
@@ -26,6 +27,10 @@ import {
   type PenStyle,
   type SavedPenStyle,
 } from '@/lib/types';
+import {
+  computeClampedPopoverPosition,
+  type ClampedPopoverPosition,
+} from '@/lib/studySpaceEngine';
 
 export interface PenFavoritePreset {
   id: string;
@@ -57,16 +62,31 @@ interface PenToolbarControlsProps {
   onRemoveFavorite: (id: string) => void;
 }
 
-const PEN_STYLE_ITEMS: Array<{ id: PenStyle; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+const CORE_PEN_STYLES: Array<{
+  id: PenStyle;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
   { id: 'ballpoint', label: 'Ballpoint', icon: PenTool },
   { id: 'fountain', label: 'Fountain', icon: Feather },
   { id: 'pencil', label: 'Pencil', icon: Pencil },
+];
+
+const EXTRA_PEN_STYLES: Array<{
+  id: PenStyle;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
   { id: 'dashed', label: 'Dashed', icon: Minus },
   { id: 'dotted', label: 'Dotted', icon: Dot },
   { id: 'laser', label: 'Laser', icon: Wand2 },
 ];
 
-const PEN_SHAPE_ITEMS: Array<{ id: PenShape; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+const PEN_SHAPE_ITEMS: Array<{
+  id: PenShape;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
   { id: 'free', label: 'Free', icon: Pencil },
   { id: 'line', label: 'Line', icon: Minus },
   { id: 'arrow', label: 'Arrow', icon: ArrowRight },
@@ -74,6 +94,11 @@ const PEN_SHAPE_ITEMS: Array<{ id: PenShape; label: string; icon: React.Componen
   { id: 'rect', label: 'Box', icon: Square },
   { id: 'ellipse', label: 'Oval', icon: Circle },
 ];
+
+const COLOR_POPOVER_WIDTH = 264;
+const COLOR_POPOVER_HEIGHT = 240;
+const MORE_POPOVER_WIDTH = 296;
+const MORE_POPOVER_HEIGHT = 480;
 
 export function PenToolbarControls({
   penColor,
@@ -96,65 +121,114 @@ export function PenToolbarControls({
   onApplyFavorite,
   onRemoveFavorite,
 }: PenToolbarControlsProps) {
-  const [studioOpen, setStudioOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 120, left: 16 });
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const [openPanel, setOpenPanel] = useState<'none' | 'color' | 'more'>('none');
+  const [panelPos, setPanelPos] = useState<ClampedPopoverPosition>({
+    top: 120,
+    left: 16,
+    width: MORE_POPOVER_WIDTH,
+    maxHeight: 420,
+  });
+
+  const colorTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
-  const openStudio = () => {
-    if (studioOpen) {
-      setStudioOpen(false);
+  const isExtraStyleActive =
+    penStyle === 'dashed' || penStyle === 'dotted' || penStyle === 'laser';
+  const hasActiveOverflowOption = isExtraStyleActive || penShape !== 'free';
+
+  const computePosition = useCallback((kind: 'color' | 'more') => {
+    const el = kind === 'color' ? colorTriggerRef.current : moreTriggerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    setPanelPos(
+      computeClampedPopoverPosition({
+        anchorTop: rect.top,
+        anchorBottom: rect.bottom,
+        anchorLeft: rect.left,
+        anchorRight: rect.right,
+        preferredWidth: kind === 'color' ? COLOR_POPOVER_WIDTH : MORE_POPOVER_WIDTH,
+        preferredHeight: kind === 'color' ? COLOR_POPOVER_HEIGHT : MORE_POPOVER_HEIGHT,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        align: kind === 'more' ? 'right' : 'left',
+      })
+    );
+  }, []);
+
+  const togglePanel = (kind: 'color' | 'more') => {
+    if (openPanel === kind) {
+      setOpenPanel('none');
       return;
     }
-    const el = triggerRef.current;
-    if (el) {
-      const rect = el.getBoundingClientRect();
-      const width = 280;
-      const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left));
-      setMenuPos({ top: rect.bottom + 8, left });
-    }
-    setStudioOpen(true);
+    computePosition(kind);
+    setOpenPanel(kind);
   };
 
   useEffect(() => {
-    if (!studioOpen) return;
+    if (openPanel === 'none') return;
+    computePosition(openPanel);
+
+    const onKeyCapture = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        const closing = openPanel;
+        setOpenPanel('none');
+        requestAnimationFrame(() => {
+          if (closing === 'color') colorTriggerRef.current?.focus();
+          else moreTriggerRef.current?.focus();
+        });
+      }
+    };
+
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
-        popoverRef.current &&
-        !popoverRef.current.contains(target) &&
-        triggerRef.current &&
-        !triggerRef.current.contains(target)
+        popoverRef.current?.contains(target) ||
+        colorTriggerRef.current?.contains(target) ||
+        moreTriggerRef.current?.contains(target)
       ) {
-        setStudioOpen(false);
+        return;
       }
+      setOpenPanel('none');
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setStudioOpen(false);
-    };
+
+    const onViewportChange = () => computePosition(openPanel);
+
+    // Capture-phase listener guarantees inner Escape closes only this popover before parent toolbars handle it
+    window.addEventListener('keydown', onKeyCapture, true);
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onViewportChange, true);
     return () => {
+      window.removeEventListener('keydown', onKeyCapture, true);
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onViewportChange, true);
     };
-  }, [studioOpen]);
+  }, [openPanel, computePosition]);
 
   return (
     <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-      {/* Ink Color & Studio Trigger */}
+      {/* Quick Ink Color Trigger */}
       <button
-        ref={triggerRef}
+        ref={colorTriggerRef}
         type="button"
-        data-testid="pen-studio-btn"
-        onClick={openStudio}
-        aria-label="Open pen color and ink studio"
-        aria-expanded={studioOpen}
+        data-testid="pen-color-btn"
+        onClick={() => togglePanel('color')}
+        aria-label="Choose pen ink color"
+        aria-haspopup="dialog"
+        aria-expanded={openPanel === 'color'}
         className="inline-flex h-7 shrink-0 items-center gap-1 rounded-xl border border-[#DDD6C9] bg-[#FCFBF8] px-1.5 text-[11px] font-medium text-[#262320] transition-colors hover:border-[#1F3F36] dark:border-[#2E2A24] dark:bg-[#1B1916] dark:text-[#F2EFE7]"
       >
         <span
           className="h-4 w-4 rounded-full border border-black/20 shadow-inner"
-          style={{ backgroundColor: penStyle === 'laser' ? '#EF4444' : penColor, opacity: penStyle === 'laser' ? 1 : penOpacity }}
+          style={{
+            backgroundColor: penStyle === 'laser' ? '#EF4444' : penColor,
+            opacity: penStyle === 'laser' ? 1 : penOpacity,
+          }}
         />
         <span className="font-mono text-[10px] tabular-nums text-[#615A52] dark:text-[#AEA69A]">
           {penStyle === 'laser' ? 'Laser' : `${Math.round(penOpacity * 100)}%`}
@@ -162,7 +236,7 @@ export function PenToolbarControls({
         <ChevronDown className="h-3 w-3 text-[#736C62]" />
       </button>
 
-      {/* Quick Inline Color Dots (desktop) */}
+      {/* Quick Inline Color Dots (wide desktop) */}
       <div className="hidden items-center gap-1 2xl:flex">
         {PEN_COLORS.slice(0, 5).map((c) => (
           <button
@@ -183,66 +257,33 @@ export function PenToolbarControls({
         ))}
       </div>
 
-      {/* Pen Style Selector */}
+      {/* Core Inline Pen Styles (Ballpoint / Fountain / Pencil) */}
       <div
         role="group"
         aria-label="Pen style"
         className="inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-[#E2DCD0] bg-[#FCFBF8] p-0.5 dark:border-[#2C2822] dark:bg-[#1B1916]"
       >
-        {PEN_STYLE_ITEMS.map(({ id, label, icon: Icon }) => (
+        {CORE_PEN_STYLES.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
             data-testid={`pen-style-${id}`}
             onClick={() => onChangeStyle(id)}
             aria-pressed={penStyle === id}
-            title={id === 'laser' ? 'Laser pointer (fading temporary trail, L)' : label}
-            className={`inline-flex h-6.5 items-center gap-1 rounded-lg px-1.5 text-[11px] font-medium transition-all whitespace-nowrap ${
+            title={label}
+            className={`inline-flex h-6.5 items-center gap-1 rounded-lg px-1.5 text-[11px] font-medium whitespace-nowrap transition-all ${
               penStyle === id
-                ? id === 'laser'
-                  ? 'bg-[#B91C1C] text-white'
-                  : 'bg-[#1F3F36] text-[#FAF8F4] dark:bg-[#C9A96E] dark:text-[#131210]'
+                ? 'bg-[#1F3F36] text-[#FAF8F4] dark:bg-[#C9A96E] dark:text-[#131210]'
                 : 'text-[#615A52] hover:bg-[#F2EFE8] dark:text-[#AEA69A]'
             }`}
           >
             <Icon className="h-3 w-3 shrink-0" />
-            <span className="hidden xl:inline">{label}</span>
+            <span className="hidden lg:inline">{label}</span>
           </button>
         ))}
       </div>
 
-      {/* Shape Selector (hidden when Laser is active) */}
-      {penStyle !== 'laser' && (
-        <div
-          role="group"
-          aria-label="Pen shape"
-          className="inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-[#E2DCD0] bg-[#FCFBF8] p-0.5 dark:border-[#2C2822] dark:bg-[#1B1916]"
-        >
-          {PEN_SHAPE_ITEMS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              data-testid={`pen-shape-${id}`}
-              onClick={() => onChangeShape(id)}
-              aria-pressed={penShape === id}
-              title={
-                id === 'free'
-                  ? 'Freehand (hold still at end to snap straight line)'
-                  : `${label} (hold Shift for exact angle / square / circle)`
-              }
-              className={`inline-flex h-6.5 w-6 items-center justify-center rounded-lg transition-all ${
-                penShape === id
-                  ? 'bg-[#1F3F36] text-[#FAF8F4] dark:bg-[#C9A96E] dark:text-[#131210]'
-                  : 'text-[#615A52] hover:bg-[#F2EFE8] dark:text-[#AEA69A]'
-              }`}
-            >
-              <Icon className="h-3 w-3" />
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Nib Size Presets + Slider (always accessible on ALL screen sizes!) */}
+      {/* Nib Size Presets + Slider */}
       <div className="inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-[#E2DCD0] bg-[#FCFBF8] px-1 py-0.5 dark:border-[#2C2822] dark:bg-[#1B1916]">
         {PEN_SIZE_PRESETS.map((preset) => (
           <button
@@ -275,43 +316,85 @@ export function PenToolbarControls({
         </span>
       </div>
 
-      {/* Portal Ink Studio Popover (never clipped by scrollable toolbar!) */}
-      {studioOpen &&
+      {/* More Options Trigger (Shapes, Dashed/Dotted/Laser, Opacity, Smoothing, Stylus-only, Saved Pens) */}
+      <button
+        ref={moreTriggerRef}
+        type="button"
+        data-testid="pen-more-btn"
+        onClick={() => togglePanel('more')}
+        aria-label="More pen options"
+        aria-haspopup="dialog"
+        aria-expanded={openPanel === 'more'}
+        title="More pen options: shapes, dashed/dotted/laser, opacity, smoothing, stylus-only, and saved pens"
+        className={`relative inline-flex h-7 shrink-0 items-center gap-1 rounded-xl border px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
+          openPanel === 'more' || hasActiveOverflowOption
+            ? 'border-[#1F3F36] bg-[#1F3F36] text-[#FAF8F4] dark:border-[#C9A96E] dark:bg-[#C9A96E] dark:text-[#131210]'
+            : 'border-[#DDD6C9] bg-[#FCFBF8] text-[#4A443C] hover:border-[#1F3F36] dark:border-[#2E2A24] dark:bg-[#1B1916] dark:text-[#C4BCB0]'
+        }`}
+      >
+        <MoreHorizontal className="h-3.5 w-3.5 shrink-0" />
+        <span className="hidden sm:inline">
+          {isExtraStyleActive
+            ? penStyle === 'laser'
+              ? 'Laser'
+              : penStyle === 'dashed'
+              ? 'Dashed'
+              : 'Dotted'
+            : penShape !== 'free'
+            ? PEN_SHAPE_ITEMS.find((s) => s.id === penShape)?.label || 'More'
+            : 'More'}
+        </span>
+      </button>
+
+      {/* Portal Ink Color Popover */}
+      {openPanel === 'color' &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
             ref={popoverRef}
-            data-testid="pen-studio-popover"
-            style={{ top: menuPos.top, left: menuPos.left }}
-            className="fixed z-50 w-[280px] rounded-2xl border border-[#DDD6C9] bg-[#FCFBF8] p-4 shadow-[0_18px_48px_rgba(38,35,32,0.18)] dark:border-[#2E2A24] dark:bg-[#1B1916]"
+            role="dialog"
+            aria-label="Pen ink color"
+            data-testid="pen-color-popover"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              top: panelPos.top,
+              left: panelPos.left,
+              width: panelPos.width,
+              maxHeight: panelPos.maxHeight,
+            }}
+            className="study-scroll fixed z-50 overflow-y-auto rounded-2xl border border-[#DDD6C9] bg-[#FCFBF8] p-3.5 shadow-[0_18px_48px_rgba(38,35,32,0.18)] dark:border-[#2E2A24] dark:bg-[#1B1916]"
           >
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium tracking-[0.12em] uppercase text-[#8E7043] dark:text-[#C9A96E]">
-                Ink Studio
+              <span className="text-[10.5px] font-medium tracking-[0.12em] uppercase text-[#8E7043] dark:text-[#C9A96E]">
+                Ink Color
               </span>
               <button
                 type="button"
-                aria-label="Close ink studio"
-                onClick={() => setStudioOpen(false)}
+                aria-label="Close ink color picker"
+                onClick={() => {
+                  setOpenPanel('none');
+                  requestAnimationFrame(() => colorTriggerRef.current?.focus());
+                }}
                 className="rounded-md p-0.5 text-[#736C62] hover:bg-[#F2EFE8] dark:hover:bg-[#24211C]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            {/* Curated Archival Swatches */}
             <div className="mt-3 grid grid-cols-8 gap-1.5">
               {PEN_COLORS.map((c) => (
                 <button
                   key={c}
                   type="button"
                   aria-label={`Select ink ${c}`}
+                  aria-pressed={penColor.toLowerCase() === c.toLowerCase() && penStyle !== 'laser'}
                   onClick={() => {
                     onChangeColor(c);
                     if (penStyle === 'laser') onChangeStyle('ballpoint');
                   }}
                   className={`h-6 w-6 rounded-full transition-transform ${
-                    penColor.toLowerCase() === c.toLowerCase()
+                    penColor.toLowerCase() === c.toLowerCase() && penStyle !== 'laser'
                       ? 'scale-110 ring-2 ring-[#262320] ring-offset-2 ring-offset-[#FCFBF8] dark:ring-[#C9A96E] dark:ring-offset-[#1B1916]'
                       : 'border border-black/20 hover:scale-105'
                   }`}
@@ -320,7 +403,6 @@ export function PenToolbarControls({
               ))}
             </div>
 
-            {/* Custom Color Picker */}
             <div className="mt-3 flex items-center gap-2 rounded-xl border border-[#E5DFD4] bg-[#F5F2EB] px-2.5 py-1.5 dark:border-[#2C2822] dark:bg-[#131210]">
               <input
                 type="color"
@@ -338,7 +420,6 @@ export function PenToolbarControls({
               <span className="text-[10px] text-[#736C62] dark:text-[#A39B8F]">Custom</span>
             </div>
 
-            {/* Recent Colors */}
             {recentColors.length > 0 && (
               <div className="mt-3">
                 <span className="text-[10px] font-medium text-[#736C62] dark:text-[#A39B8F]">
@@ -350,14 +431,130 @@ export function PenToolbarControls({
                       key={c}
                       type="button"
                       aria-label={`Recent color ${c}`}
-                      onClick={() => onChangeColor(c)}
-                      className="h-5 w-5 rounded-full border border-black/20 hover:scale-110 transition-transform"
+                      onClick={() => {
+                        onChangeColor(c);
+                        if (penStyle === 'laser') onChangeStyle('ballpoint');
+                      }}
+                      className="h-5 w-5 rounded-full border border-black/20 transition-transform hover:scale-110"
                       style={{ backgroundColor: c }}
                     />
                   ))}
                 </div>
               </div>
             )}
+          </div>,
+          document.body
+        )}
+
+      {/* Portal More Pen Options Dialog */}
+      {openPanel === 'more' &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-label="More pen options"
+            data-testid="pen-more-popover"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              top: panelPos.top,
+              left: panelPos.left,
+              width: panelPos.width,
+              maxHeight: panelPos.maxHeight,
+            }}
+            className="study-scroll fixed z-50 overflow-y-auto rounded-2xl border border-[#DDD6C9] bg-[#FCFBF8] p-4 shadow-[0_18px_48px_rgba(38,35,32,0.18)] dark:border-[#2E2A24] dark:bg-[#1B1916]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-medium tracking-[0.12em] uppercase text-[#8E7043] dark:text-[#C9A96E]">
+                More Pen Options
+              </span>
+              <button
+                type="button"
+                aria-label="Close more pen options"
+                onClick={() => {
+                  setOpenPanel('none');
+                  requestAnimationFrame(() => moreTriggerRef.current?.focus());
+                }}
+                className="rounded-md p-0.5 text-[#736C62] hover:bg-[#F2EFE8] dark:hover:bg-[#24211C]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* Additional Styles: Dashed, Dotted, Laser */}
+            <div className="mt-3">
+              <span className="text-[10.5px] font-medium text-[#615A52] dark:text-[#AEA69A]">
+                Additional Styles
+              </span>
+              <div
+                role="group"
+                aria-label="Additional pen styles"
+                className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl border border-[#E2DCD0] bg-[#F5F2EB] p-0.5 dark:border-[#2C2822] dark:bg-[#131210]"
+              >
+                {EXTRA_PEN_STYLES.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`pen-style-${id}`}
+                    onClick={() => onChangeStyle(id)}
+                    aria-pressed={penStyle === id}
+                    title={id === 'laser' ? 'Laser pointer (fading temporary trail)' : label}
+                    className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[10.5px] font-medium transition-colors ${
+                      penStyle === id
+                        ? id === 'laser'
+                          ? 'bg-[#B91C1C] text-white'
+                          : 'bg-[#1F3F36] text-[#FAF8F4] dark:bg-[#C9A96E] dark:text-[#131210]'
+                        : 'text-[#615A52] hover:bg-[#EAE5DC] dark:text-[#AEA69A]'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Stroke Shapes */}
+            <div className="mt-3.5">
+              <span className="text-[10.5px] font-medium text-[#615A52] dark:text-[#AEA69A]">
+                Stroke Shape
+              </span>
+              {penStyle === 'laser' ? (
+                <p className="mt-1 text-[10.5px] text-[#8B8379] dark:text-[#8E867B]">
+                  Switch off Laser to draw fixed shapes.
+                </p>
+              ) : (
+                <div
+                  role="group"
+                  aria-label="Pen shape"
+                  className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl border border-[#E2DCD0] bg-[#F5F2EB] p-0.5 dark:border-[#2C2822] dark:bg-[#131210]"
+                >
+                  {PEN_SHAPE_ITEMS.map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      data-testid={`pen-shape-${id}`}
+                      onClick={() => onChangeShape(id)}
+                      aria-pressed={penShape === id}
+                      title={
+                        id === 'free'
+                          ? 'Freehand (straight segments snap automatically)'
+                          : `${label} (hold Shift for exact angle / square / circle)`
+                      }
+                      className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[10.5px] font-medium transition-colors ${
+                        penShape === id
+                          ? 'bg-[#1F3F36] text-[#FAF8F4] dark:bg-[#C9A96E] dark:text-[#131210]'
+                          : 'text-[#615A52] hover:bg-[#EAE5DC] dark:text-[#AEA69A]'
+                      }`}
+                    >
+                      <Icon className="h-3 w-3 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Opacity Slider */}
             <div className="mt-3.5">
@@ -457,7 +654,8 @@ export function PenToolbarControls({
                         type="button"
                         onClick={() => {
                           onApplyFavorite(fav);
-                          setStudioOpen(false);
+                          setOpenPanel('none');
+                          requestAnimationFrame(() => moreTriggerRef.current?.focus());
                         }}
                         className="inline-flex items-center gap-1.5 text-[#3B3631] dark:text-[#D9D2C7]"
                       >

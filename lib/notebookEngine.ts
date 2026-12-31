@@ -764,6 +764,20 @@ export function findSingleTextOnlyEditId(
  * undo snapshot (consecutive typing in the same text note on the same sheet
  * within the coalescing window).
  */
+export function sameRecordOutsideKeys(
+  prev: Record<string, unknown>,
+  next: Record<string, unknown>,
+  excludeKeys: readonly string[]
+): boolean {
+  const excluded = new Set(excludeKeys);
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+  for (const key of keys) {
+    if (excluded.has(key)) continue;
+    if (!Object.is(prev[key], next[key])) return false;
+  }
+  return true;
+}
+
 export function shouldCoalesceNotebookTextHistory(params: {
   sheetId: string;
   prevStrokes: readonly unknown[];
@@ -793,4 +807,3 @@ export function shouldCoalesceNotebookTextHistory(params: {
     nextLast: { sheetId: params.sheetId, noteId, at: params.now },
   };
 }
-

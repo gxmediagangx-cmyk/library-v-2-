@@ -19,6 +19,8 @@ interface StickyPinSheetProps {
   activeTool: ActiveToolConfig;
   onChange: (next: StickySheetAnnotation) => void;
   onDelete: () => void;
+  onRequestPanTool?: () => void;
+  onFlushLocal?: () => void;
 }
 
 export function StickyPinSheet({
@@ -30,6 +32,8 @@ export function StickyPinSheet({
   activeTool,
   onChange,
   onDelete,
+  onRequestPanTool,
+  onFlushLocal,
 }: StickyPinSheetProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const dragRef = useRef<{
@@ -257,6 +261,8 @@ export function StickyPinSheet({
             darkMode={darkMode}
             activeTool={activeTool}
             emptyHint="Write with Pen, Highlight, or click with Text..."
+            onRequestPanTool={onRequestPanTool}
+            onFlushLocal={onFlushLocal}
             onChange={({ strokes, textNotes }) =>
               onChange({ ...sheet, strokes, textNotes, updatedAt: Date.now() })
             }

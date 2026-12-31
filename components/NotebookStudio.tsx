@@ -226,6 +226,7 @@ export function NotebookStudio({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key !== 'Escape') return;
       const target = e.target as HTMLElement | null;
       const isTyping =
@@ -419,6 +420,13 @@ export function NotebookStudio({
     },
     [onQueueSheetUpsert]
   );
+
+  const flushLocalSheetSaveOnly = useCallback((sheetId: string) => {
+    const found = sheetsRef.current.find((s) => s.id === sheetId);
+    if (!found || !dirtySheetIdsRef.current.has(sheetId)) return;
+    // Persist immediately to local IndexedDB without triggering an extra cloud write.
+    void putLocalSolvingSheet(found);
+  }, []);
 
   const flushPendingSheetSaves = useCallback(() => {
     const entries = Array.from(saveTimersRef.current.entries());
@@ -1050,6 +1058,8 @@ export function NotebookStudio({
             testId={`notebook-sheet-canvas-${sheet.id}`}
             className="h-full w-full"
             emptyHint="Write, highlight, or tap with Text to begin this sheet."
+            onRequestPanTool={() => setTool('pan')}
+            onFlushLocal={() => flushLocalSheetSaveOnly(sheet.id)}
             onChange={(next) => handleSurfaceChange(sheet.id, next)}
           />
         </div>

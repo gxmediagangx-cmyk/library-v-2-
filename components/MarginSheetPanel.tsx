@@ -14,6 +14,8 @@ interface MarginSheetPanelProps {
   activeTool: ActiveToolConfig;
   onChange: (next: MarginSheetData) => void;
   onClose: () => void;
+  onRequestPanTool?: () => void;
+  onFlushLocal?: () => void;
 }
 
 export function MarginSheetPanel({
@@ -24,6 +26,8 @@ export function MarginSheetPanel({
   activeTool,
   onChange,
   onClose,
+  onRequestPanTool,
+  onFlushLocal,
 }: MarginSheetPanelProps) {
   const [confirmClear, setConfirmClear] = React.useState(false);
   return (
@@ -110,6 +114,8 @@ export function MarginSheetPanel({
         darkMode={darkMode}
         activeTool={activeTool}
         emptyHint={`${side === 'left' ? 'Left' : 'Right'} margin ready for Pen & Text`}
+        onRequestPanTool={onRequestPanTool}
+        onFlushLocal={onFlushLocal}
         onChange={({ strokes, textNotes }) => onChange({ ...data, strokes, textNotes })}
       />
     </div>

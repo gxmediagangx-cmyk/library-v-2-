@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluatePointerInput, shouldAllowAnnotationPointer } from './stylusInput';
+import {
+  evaluatePointerInput,
+  resolveStylusPressure,
+  shouldAllowAnnotationPointer,
+} from './stylusInput';
 
 test('shouldAllowAnnotationPointer allows pen and mouse while blocking touch in stylusOnly mode', () => {
   assert.equal(shouldAllowAnnotationPointer('pen', true), true);
@@ -39,3 +43,16 @@ test('evaluatePointerInput leaves mouse untouched and routes finger touch to pan
     shouldTouchPan: true,
   });
 });
+
+test('resolveStylusPressure stores only finite positive pressure from pen pointers', () => {
+  assert.equal(resolveStylusPressure('pen', 0.42), 0.42);
+  assert.equal(resolveStylusPressure('PEN', 0.85), 0.85);
+  assert.equal(resolveStylusPressure('pen', 0), undefined);
+  assert.equal(resolveStylusPressure('pen', -0.2), undefined);
+  assert.equal(resolveStylusPressure('pen', Number.NaN), undefined);
+  assert.equal(resolveStylusPressure('pen', Number.POSITIVE_INFINITY), undefined);
+  assert.equal(resolveStylusPressure('mouse', 0.5), undefined);
+  assert.equal(resolveStylusPressure('touch', 0.5), undefined);
+  assert.equal(resolveStylusPressure('', 0.5), undefined);
+});
+

@@ -425,3 +425,61 @@ export function computeStickyPanelLayout(params: {
   return { left, top, width, height };
 }
 
+export interface ClampedPopoverPosition {
+  top: number;
+  left: number;
+  width: number;
+  maxHeight: number;
+}
+
+/**
+ * Computes fixed-position popover coordinates that stay strictly inside the viewport
+ * on narrow and short screens, flipping above the anchor when space below is tight.
+ */
+export function computeClampedPopoverPosition(params: {
+  anchorTop: number;
+  anchorBottom: number;
+  anchorLeft: number;
+  anchorRight: number;
+  preferredWidth: number;
+  preferredHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  margin?: number;
+  gap?: number;
+  align?: 'left' | 'right';
+}): ClampedPopoverPosition {
+  const margin = params.margin ?? 12;
+  const gap = params.gap ?? 8;
+  const vw = Math.max(160, params.viewportWidth);
+  const vh = Math.max(160, params.viewportHeight);
+  const width = Math.round(Math.min(params.preferredWidth, Math.max(140, vw - margin * 2)));
+
+  const rawLeft =
+    params.align === 'right' ? params.anchorRight - width : params.anchorLeft;
+  const maxLeft = Math.max(margin, vw - width - margin);
+  const left = Math.round(Math.max(margin, Math.min(maxLeft, rawLeft)));
+
+  const maxViewportHeight = Math.max(120, vh - margin * 2);
+  const desiredHeight = Math.min(params.preferredHeight, maxViewportHeight);
+  const spaceBelow = vh - margin - (params.anchorBottom + gap);
+  const spaceAbove = params.anchorTop - gap - margin;
+
+  let top: number;
+  let maxHeight: number;
+  if (spaceBelow >= desiredHeight || spaceBelow >= spaceAbove) {
+    top = Math.max(margin, params.anchorBottom + gap);
+    maxHeight = Math.max(120, Math.min(maxViewportHeight, vh - margin - top));
+  } else {
+    const usedHeight = Math.max(120, Math.min(desiredHeight, spaceAbove));
+    top = Math.max(margin, params.anchorTop - gap - usedHeight);
+    maxHeight = Math.max(120, Math.min(maxViewportHeight, params.anchorTop - gap - top));
+  }
+
+  return {
+    top: Math.round(top),
+    left,
+    width,
+    maxHeight: Math.round(maxHeight),
+  };
+}

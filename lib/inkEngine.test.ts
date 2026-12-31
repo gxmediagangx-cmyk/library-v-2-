@@ -126,3 +126,20 @@ test('sanitizeStrokes preserves stylus pressure, penStyle, and shape for Firesto
   assert.equal(sanitized[0].points[0].p, 0.33);
   assert.equal(sanitized[0].points[1].p, 0.91);
 });
+
+test('isStrokeStraightLineCandidate respects rotated/landscape pageAspect', () => {
+  // Short vertical stroke with mild horizontal wobble
+  const pts = [
+    { x: 0.5, y: 0.2 },
+    { x: 0.506, y: 0.23 },
+    { x: 0.494, y: 0.26 },
+    { x: 0.506, y: 0.29 },
+    { x: 0.494, y: 0.32 },
+    { x: 0.5, y: 0.35 },
+  ];
+  // On portrait (1.294), chord length = 0.15 * 1.294 = 0.194 -> ratio 0.006 / 0.194 = 0.031 (straight)
+  assert.equal(isStrokeStraightLineCandidate(pts, 1.294, 0.05), true);
+  // On rotated landscape (1 / 1.294), chord length = 0.15 * 0.773 = 0.116 -> ratio 0.006 / 0.116 = 0.052 (not straight)
+  assert.equal(isStrokeStraightLineCandidate(pts, 1 / 1.294, 0.05), false);
+});
+

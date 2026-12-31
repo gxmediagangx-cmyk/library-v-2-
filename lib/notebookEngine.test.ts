@@ -11,6 +11,7 @@ import {
   findSingleTextOnlyEditId,
   getEnhancedPaperBackgroundStyle,
   reorderNotebookSheets,
+  sameRecordOutsideKeys,
   shouldCoalesceNotebookTextHistory,
 } from './notebookEngine';
 
@@ -373,4 +374,81 @@ test('shouldCoalesceNotebookTextHistory coalesces rapid typing on the same note 
   // Add/delete breaks coalescing
   assert.equal(findSingleTextOnlyEditId(typedOnce, [typedOnce[0]]), null);
 });
+
+test('sameRecordOutsideKeys guards metadata changes for sheets, stickies, and margins', () => {
+  const prevSheet = {
+    id: 'sheet_1',
+    title: 'Q1',
+    paperStyle: 'lined',
+    strokes: [],
+    textNotes: [],
+    updatedAt: 10,
+    ownerId: 'u1',
+  };
+  const contentOnlyNext = {
+    ...prevSheet,
+    textNotes: [{ id: 'n1', text: 'a', updatedAt: 20 }],
+    updatedAt: 20,
+  };
+  assert.equal(
+    sameRecordOutsideKeys(prevSheet, contentOnlyNext, ['strokes', 'textNotes', 'updatedAt', 'ownerId']),
+    true
+  );
+
+  // Paper style change breaks metadata equality so undo remains distinct
+  const paperChanged = { ...contentOnlyNext, paperStyle: 'grid' };
+  assert.equal(
+    sameRecordOutsideKeys(prevSheet, paperChanged, ['strokes', 'textNotes', 'updatedAt', 'ownerId']),
+    false
+  );
+
+  // Sticky position / collapse change breaks metadata equality
+  const prevSticky = {
+    id: 'st_1',
+    x: 0.2,
+    y: 0.3,
+    collapsed: false,
+    strokes: [],
+    textNotes: [],
+    updatedAt: 10,
+  };
+  assert.equal(
+    sameRecordOutsideKeys(prevSticky, { ...prevSticky, updatedAt: 25 }, [
+      'strokes',
+      'textNotes',
+      'updatedAt',
+    ]),
+    true
+  );
+  assert.equal(
+    sameRecordOutsideKeys(prevSticky, { ...prevSticky, x: 0.4, updatedAt: 25 }, [
+      'strokes',
+      'textNotes',
+      'updatedAt',
+    ]),
+    false
+  );
+  assert.equal(
+    sameRecordOutsideKeys(prevSticky, { ...prevSticky, collapsed: true, updatedAt: 25 }, [
+      'strokes',
+      'textNotes',
+      'updatedAt',
+    ]),
+    false
+  );
+
+  // Margin width / enabled change breaks metadata equality
+  const prevMargin = {
+    enabled: true,
+    width: 320,
+    paperStyle: 'lined',
+    strokes: [],
+    textNotes: [],
+  };
+  assert.equal(
+    sameRecordOutsideKeys(prevMargin, { ...prevMargin, width: 380 }, ['strokes', 'textNotes']),
+    false
+  );
+});
+
 

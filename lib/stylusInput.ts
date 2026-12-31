@@ -38,3 +38,17 @@ export function shouldAllowAnnotationPointer(
   const normalized = typeof pointerType === 'string' ? pointerType.toLowerCase() : '';
   return normalized !== 'touch';
 }
+
+/**
+ * Records pointer pressure only for genuine stylus/pen input with positive pressure,
+ * ignoring synthetic default values (e.g., 0.5) reported by mice and trackpads.
+ */
+export function resolveStylusPressure(
+  pointerType: KnownPointerType | undefined | null,
+  pressure: number | undefined | null
+): number | undefined {
+  const normalized = typeof pointerType === 'string' ? pointerType.toLowerCase() : '';
+  if (normalized !== 'pen') return undefined;
+  if (typeof pressure !== 'number' || !Number.isFinite(pressure) || pressure <= 0) return undefined;
+  return pressure;
+}
