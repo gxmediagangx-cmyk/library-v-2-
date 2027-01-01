@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlignCenter,
@@ -90,6 +90,8 @@ export function RichTextNoteCard({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const optionsBtnRef = useRef<HTMLButtonElement | null>(null);
   const optionsPopoverRef = useRef<HTMLDivElement | null>(null);
+  const closeOptionsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const optionsDialogId = `rich-text-options-${useId()}`;
   const [copied, setCopied] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<ClampedPopoverPosition>({
@@ -137,6 +139,9 @@ export function RichTextNoteCard({
   useEffect(() => {
     if (!effectiveOptionsOpen) return;
     updatePopoverPosition();
+    const focusRaf = requestAnimationFrame(() => {
+      closeOptionsBtnRef.current?.focus();
+    });
 
     const onKeyCapture = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -165,6 +170,7 @@ export function RichTextNoteCard({
     window.addEventListener('resize', onViewportChange);
     window.addEventListener('scroll', onViewportChange, true);
     return () => {
+      cancelAnimationFrame(focusRaf);
       window.removeEventListener('keydown', onKeyCapture, true);
       window.removeEventListener('mousedown', onPointerDownOutside);
       window.removeEventListener('resize', onViewportChange);
@@ -352,6 +358,7 @@ export function RichTextNoteCard({
               aria-label="Note options"
               aria-haspopup="dialog"
               aria-expanded={effectiveOptionsOpen}
+              aria-controls={effectiveOptionsOpen ? optionsDialogId : undefined}
               title="Formatting, styles, and note actions"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={handleToggleOptions}
@@ -386,6 +393,7 @@ export function RichTextNoteCard({
         createPortal(
           <div
             ref={optionsPopoverRef}
+            id={optionsDialogId}
             role="dialog"
             aria-label="Note options"
             data-testid="rich-text-options-popover"
@@ -404,6 +412,7 @@ export function RichTextNoteCard({
                 Note Options
               </span>
               <button
+                ref={closeOptionsBtnRef}
                 type="button"
                 aria-label="Close note options"
                 onClick={() => {

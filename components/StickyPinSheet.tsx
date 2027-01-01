@@ -21,6 +21,7 @@ interface StickyPinSheetProps {
   onDelete: () => void;
   onRequestPanTool?: () => void;
   onFlushLocal?: () => void;
+  onResetTextHistory?: () => void;
 }
 
 export function StickyPinSheet({
@@ -34,6 +35,7 @@ export function StickyPinSheet({
   onDelete,
   onRequestPanTool,
   onFlushLocal,
+  onResetTextHistory,
 }: StickyPinSheetProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const dragRef = useRef<{
@@ -263,6 +265,7 @@ export function StickyPinSheet({
             emptyHint="Write with Pen, Highlight, or click with Text..."
             onRequestPanTool={onRequestPanTool}
             onFlushLocal={onFlushLocal}
+            onResetTextHistory={onResetTextHistory}
             onChange={({ strokes, textNotes }) =>
               onChange({ ...sheet, strokes, textNotes, updatedAt: Date.now() })
             }

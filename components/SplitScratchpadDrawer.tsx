@@ -92,6 +92,7 @@ interface SplitScratchpadDrawerProps {
   onInteract?: () => void;
   onRequestPanTool?: () => void;
   onFlushLocal?: () => void;
+  onResetTextHistory?: () => void;
   onChange: (next: ScratchpadData) => void;
   onClose: () => void;
 }
@@ -130,6 +131,7 @@ export function SplitScratchpadDrawer({
   onInteract,
   onRequestPanTool,
   onFlushLocal,
+  onResetTextHistory,
   onChange,
   onClose,
 }: SplitScratchpadDrawerProps) {
@@ -1368,6 +1370,7 @@ export function SplitScratchpadDrawer({
                   emptyHint={`White ${activeSheet.paperStyle} sheet (${activeSheet.title}) · Pen, Highlight, Eraser & Text ready`}
                   onRequestPanTool={onRequestPanTool}
                   onFlushLocal={onFlushLocal}
+                  onResetTextHistory={onResetTextHistory}
                   onChange={({ strokes, textNotes }) => updateActiveSheet({ strokes, textNotes })}
                 />
               </div>

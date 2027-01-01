@@ -6,6 +6,7 @@ import {
   buildCompanionPdfFilename,
   collectCompanionSheetsForPage,
   collectHighlightDigestItems,
+  computeCanvasTextNoteLayout,
   computePdfOverlayPlacement,
   groupSolvingSheetsByPage,
   normalizePdfRotationDeg,
@@ -17,7 +18,7 @@ import {
   transformStrokeForRotation,
   wrapCanvasTextLines,
 } from './pdfExport';
-import type { PageAnnotationDoc, SolvingSheetRecord, StrokeAnnotation } from './types';
+import type { PageAnnotationDoc, SolvingSheetRecord, StrokeAnnotation, TextAnnotation } from './types';
 
 function makeEmptyPageDoc(pageNumber = 1): PageAnnotationDoc {
   return {
@@ -471,5 +472,85 @@ test('splitPageNoteIntoChunks splits long page notes cleanly across continuation
   const rejoined = chunks.join('\n');
   for (let i = 1; i <= 40; i++) {
     assert.ok(rejoined.includes(`Paragraph ${i}:`), `Missing paragraph ${i}`);
+  }
+});
+
+test('computeCanvasTextNoteLayout keeps interior notes intact and shifts near-edge notes inside page bounds', () => {
+  const approxMeasure = (s: string) => s.length * 7;
+  const baseNote: TextAnnotation = {
+    id: 'n1',
+    text: 'Short note',
+    x: 0.2,
+    y: 0.2,
+    width: 0.25,
+    fontSize: 20,
+    color: '#1B1917',
+    background: 'paper',
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  // Interior note stays at original coordinates
+  const interior = computeCanvasTextNoteLayout(baseNote, 800, 1000, 0, approxMeasure);
+  assert.equal(interior.x, 160);
+  assert.equal(interior.y, 200);
+  assert.equal(interior.clampedRight, false);
+  assert.equal(interior.clampedBottom, false);
+  assert.equal(interior.clippedBottom, false);
+
+  // Near-right-edge note shifts left so width never overflows stageWidth - 4
+  const rightEdge = computeCanvasTextNoteLayout(
+    { ...baseNote, x: 0.9, width: 0.22 },
+    600,
+    800,
+    0,
+    approxMeasure
+  );
+  assert.equal(rightEdge.clampedRight, true);
+  assert.ok(rightEdge.x >= 4);
+  assert.ok(rightEdge.x + rightEdge.boxW <= 596 + 1e-6);
+
+  // Near-bottom multiline note shifts upward instead of clipping lines off the page
+  const multiline = Array.from({ length: 8 }, (_, i) => `Line ${i + 1} summary text`).join('\n');
+  const bottomEdge = computeCanvasTextNoteLayout(
+    { ...baseNote, x: 0.15, y: 0.9, width: 0.35, text: multiline },
+    800,
+    1000,
+    0,
+    approxMeasure
+  );
+  assert.equal(bottomEdge.clampedBottom, true);
+  assert.equal(bottomEdge.clippedBottom, false);
+  assert.ok(bottomEdge.y >= 4);
+  assert.ok(bottomEdge.y + bottomEdge.boxH <= 996 + 1e-6);
+  assert.equal(bottomEdge.maxVisibleLines >= bottomEdge.lines.length, true);
+
+  // Oversized note taller than the entire page caps height and flags clippedBottom
+  const hugeText = Array.from({ length: 60 }, (_, i) => `Row ${i + 1}: overflow check`).join('\n');
+  const oversized = computeCanvasTextNoteLayout(
+    { ...baseNote, x: 0.1, y: 0.1, width: 0.4, text: hugeText },
+    600,
+    300,
+    0,
+    approxMeasure
+  );
+  assert.ok(oversized.y >= 4);
+  assert.ok(oversized.y + oversized.boxH <= 296 + 1e-6);
+  assert.equal(oversized.clippedBottom, true);
+  assert.ok(oversized.maxVisibleLines < oversized.lines.length);
+
+  // Rotated pages (90/180/270) keep note frames inside the display canvas bounds
+  for (const rot of [90, 180, 270] as const) {
+    const rotated = computeCanvasTextNoteLayout(
+      { ...baseNote, x: 0.88, y: 0.88, width: 0.3, text: multiline },
+      760,
+      980,
+      rot,
+      approxMeasure
+    );
+    assert.ok(rotated.x >= 4);
+    assert.ok(rotated.y >= 4);
+    assert.ok(rotated.x + rotated.boxW <= 756 + 1e-6);
+    assert.ok(rotated.y + rotated.boxH <= 976 + 1e-6);
   }
 });

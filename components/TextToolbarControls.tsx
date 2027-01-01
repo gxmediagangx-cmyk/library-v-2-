@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlignCenter,
@@ -38,6 +38,8 @@ export function TextToolbarControls({
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: 100, left: 100 });
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const studioDialogId = `text-studio-${useId()}`;
 
   const toggleStudio = () => {
     if (studioOpen) {
@@ -56,6 +58,9 @@ export function TextToolbarControls({
 
   useEffect(() => {
     if (!studioOpen) return;
+    const focusRaf = requestAnimationFrame(() => {
+      closeBtnRef.current?.focus();
+    });
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (
@@ -67,14 +72,21 @@ export function TextToolbarControls({
         setStudioOpen(false);
       }
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setStudioOpen(false);
+    const onKeyCapture = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setStudioOpen(false);
+        requestAnimationFrame(() => triggerRef.current?.focus());
+      }
     };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKeyCapture, true);
     return () => {
+      cancelAnimationFrame(focusRaf);
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKeyCapture, true);
     };
   }, [studioOpen]);
 
@@ -199,7 +211,9 @@ export function TextToolbarControls({
         type="button"
         data-testid="text-studio-btn"
         onClick={toggleStudio}
+        aria-haspopup="dialog"
         aria-expanded={studioOpen}
+        aria-controls={studioOpen ? studioDialogId : undefined}
         title="More text styles, formatting, and card backgrounds"
         className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-xl border px-2 text-[10.5px] font-medium transition-colors whitespace-nowrap ${
           studioOpen
@@ -216,6 +230,9 @@ export function TextToolbarControls({
         createPortal(
           <div
             ref={popRef}
+            id={studioDialogId}
+            role="dialog"
+            aria-label="Text defaults"
             data-testid="text-studio-popover"
             style={{ top: pos.top, left: pos.left }}
             className="fixed z-50 w-[296px] rounded-2xl border border-[#DDD6C9] bg-[#FCFBF8] p-3.5 shadow-[0_18px_48px_rgba(38,35,32,0.18)] dark:border-[#2E2A24] dark:bg-[#1B1916]"
@@ -225,8 +242,12 @@ export function TextToolbarControls({
                 Text Defaults
               </p>
               <button
+                ref={closeBtnRef}
                 type="button"
-                onClick={() => setStudioOpen(false)}
+                onClick={() => {
+                  setStudioOpen(false);
+                  requestAnimationFrame(() => triggerRef.current?.focus());
+                }}
                 className="rounded-md p-1 text-[#736C62] hover:bg-[#F2EFE8] dark:hover:bg-[#24211C]"
                 aria-label="Close text studio"
               >

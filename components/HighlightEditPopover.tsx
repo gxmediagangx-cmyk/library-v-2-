@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BoxSelect,
@@ -49,23 +49,52 @@ export function HighlightEditPopover({
   onClose,
 }: HighlightEditPopoverProps) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const dialogId = `highlight-edit-${useId()}`;
+
+  const handleCloseWithFocus = useCallback(() => {
+    const prev = prevFocusRef.current;
+    onClose();
+    requestAnimationFrame(() => {
+      if (prev && prev.isConnected && !ref.current?.contains(prev)) {
+        prev.focus();
+      }
+    });
+  }, [onClose]);
 
   useEffect(() => {
+    if (
+      typeof document !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      !ref.current?.contains(document.activeElement)
+    ) {
+      prevFocusRef.current = document.activeElement;
+    }
+    const focusRaf = requestAnimationFrame(() => {
+      closeBtnRef.current?.focus();
+    });
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         onClose();
       }
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    const onKeyCapture = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        handleCloseWithFocus();
+      }
     };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKeyCapture, true);
     return () => {
+      cancelAnimationFrame(focusRaf);
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKeyCapture, true);
     };
-  }, [onClose]);
+  }, [handleCloseWithFocus, onClose]);
 
   if (typeof document === 'undefined') return null;
 
@@ -86,6 +115,9 @@ export function HighlightEditPopover({
   return createPortal(
     <div
       ref={ref}
+      id={dialogId}
+      role="dialog"
+      aria-label="Edit highlight"
       data-testid="highlight-edit-popover"
       style={{ top, left }}
       className="fixed z-50 w-[280px] rounded-2xl border border-[#DDD6C9] bg-[#FCFBF8] p-3.5 shadow-[0_18px_48px_rgba(38,35,32,0.20)] dark:border-[#2E2A24] dark:bg-[#1B1916]"
@@ -105,9 +137,10 @@ export function HighlightEditPopover({
             <Trash2 className="h-3.5 w-3.5" />
           </button>
           <button
+            ref={closeBtnRef}
             type="button"
             aria-label="Close highlight editor"
-            onClick={onClose}
+            onClick={handleCloseWithFocus}
             className="rounded-md p-1 text-[#736C62] hover:bg-[#F2EFE8] dark:hover:bg-[#24211C]"
           >
             <X className="h-3.5 w-3.5" />

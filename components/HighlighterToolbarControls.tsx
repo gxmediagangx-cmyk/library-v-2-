@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlignLeft,
@@ -95,6 +95,8 @@ export function HighlighterToolbarControls({
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 120, left: 16 });
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const studioDialogId = `highlighter-studio-${useId()}`;
 
   const openStudio = () => {
     if (studioOpen) {
@@ -113,6 +115,9 @@ export function HighlighterToolbarControls({
 
   useEffect(() => {
     if (!studioOpen) return;
+    const focusRaf = requestAnimationFrame(() => {
+      closeBtnRef.current?.focus();
+    });
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -124,14 +129,21 @@ export function HighlighterToolbarControls({
         setStudioOpen(false);
       }
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setStudioOpen(false);
+    const onKeyCapture = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setStudioOpen(false);
+        requestAnimationFrame(() => triggerRef.current?.focus());
+      }
     };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKeyCapture, true);
     return () => {
+      cancelAnimationFrame(focusRaf);
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKeyCapture, true);
     };
   }, [studioOpen]);
 
@@ -148,7 +160,9 @@ export function HighlighterToolbarControls({
         data-testid="highlighter-studio-btn"
         onClick={openStudio}
         aria-label="Open highlighter color and markup studio"
+        aria-haspopup="dialog"
         aria-expanded={studioOpen}
+        aria-controls={studioOpen ? studioDialogId : undefined}
         className="inline-flex h-7 shrink-0 items-center gap-1 rounded-xl border border-[#DDD6C9] bg-[#FCFBF8] px-1.5 text-[11px] font-medium text-[#262320] transition-colors hover:border-[#1F3F36] dark:border-[#2E2A24] dark:bg-[#1B1916] dark:text-[#F2EFE7]"
       >
         <span
@@ -271,6 +285,9 @@ export function HighlighterToolbarControls({
         createPortal(
           <div
             ref={popoverRef}
+            id={studioDialogId}
+            role="dialog"
+            aria-label="Highlight studio"
             data-testid="highlighter-studio-popover"
             style={{ top: menuPos.top, left: menuPos.left }}
             className="fixed z-50 w-[286px] rounded-2xl border border-[#DDD6C9] bg-[#FCFBF8] p-4 shadow-[0_18px_48px_rgba(38,35,32,0.18)] dark:border-[#2E2A24] dark:bg-[#1B1916]"
@@ -280,9 +297,13 @@ export function HighlighterToolbarControls({
                 Highlight Studio
               </span>
               <button
+                ref={closeBtnRef}
                 type="button"
                 aria-label="Close highlight studio"
-                onClick={() => setStudioOpen(false)}
+                onClick={() => {
+                  setStudioOpen(false);
+                  requestAnimationFrame(() => triggerRef.current?.focus());
+                }}
                 className="rounded-md p-0.5 text-[#736C62] hover:bg-[#F2EFE8] dark:hover:bg-[#24211C]"
               >
                 <X className="h-3.5 w-3.5" />

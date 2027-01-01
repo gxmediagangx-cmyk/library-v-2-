@@ -72,6 +72,7 @@ interface StudyCanvasSurfaceProps {
   emptyHint?: string;
   onRequestPanTool?: () => void;
   onFlushLocal?: () => void;
+  onResetTextHistory?: () => void;
   onChange: (next: { strokes: StrokeAnnotation[]; textNotes: TextAnnotation[] }) => void;
 }
 
@@ -99,6 +100,7 @@ export function StudyCanvasSurface({
   emptyHint,
   onRequestPanTool,
   onFlushLocal,
+  onResetTextHistory,
   onChange,
 }: StudyCanvasSurfaceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -307,6 +309,7 @@ export function StudyCanvasSurface({
       selectedTextIdRef.current = null;
       setSelectedTextId(null);
       setNewlyCreatedNoteId(null);
+      onResetTextHistory?.();
       onFlushLocal?.();
       if (options?.exitToPan) {
         setShowNextNoteHint(false);
@@ -315,7 +318,7 @@ export function StudyCanvasSurface({
         setShowNextNoteHint(true);
       }
     },
-    [onFlushLocal, onRequestPanTool]
+    [onFlushLocal, onRequestPanTool, onResetTextHistory]
   );
 
   const applyPointErase = (fromPt: Point2D, toPt: Point2D, seed: number) => {
@@ -387,6 +390,7 @@ export function StudyCanvasSurface({
 
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
+    selectedTextIdRef.current = null;
     setSelectedTextId(null);
 
     if (activeTool.tool === 'eraser') {
@@ -824,7 +828,10 @@ export function StudyCanvasSurface({
           onBringFront={() => updateNote(note.id, { zIndex: getNextNoteZIndex(textNotesRef.current) })}
           onSendBack={() => updateNote(note.id, { zIndex: 0 })}
           onDone={() => finishEditingNote({ exitToPan: true })}
-          onBlur={() => onFlushLocal?.()}
+          onBlur={() => {
+            onResetTextHistory?.();
+            onFlushLocal?.();
+          }}
         />
       ))}
 

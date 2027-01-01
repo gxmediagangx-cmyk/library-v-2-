@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -130,6 +130,7 @@ import {
   DEFAULT_TEXT_STYLE,
   duplicateTextNote,
   getNextNoteZIndex,
+  resolveCalloutDropSide,
   type TextStyleDefaults,
 } from '@/lib/studySpaceEngine';
 import {
@@ -431,6 +432,8 @@ export function BookReader({
   );
   const rotationBtnRef = useRef<HTMLButtonElement | null>(null);
   const rotationMenuRef = useRef<HTMLDivElement | null>(null);
+  const rotationCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const rotationDialogId = `reader-rotate-${useId()}`;
 
   const getPageRotation = useCallback(
     (pNum: number): PageRotation => {
@@ -907,8 +910,35 @@ export function BookReader({
         hadSelectedNote: boolean;
         multiTouchOccurred: boolean;
       }
+    | {
+        kind: 'callout';
+        pointerId: number;
+        startX: number;
+        startY: number;
+        pt: Point2D;
+        displayX: number;
+        multiTouchOccurred: boolean;
+      }
+    | {
+        kind: 'sticky';
+        pointerId: number;
+        startX: number;
+        startY: number;
+        pt: Point2D;
+        multiTouchOccurred: boolean;
+      }
     | null
   >(null);
+  const clearPlacementModes = useCallback(() => {
+    setCalloutMode(false);
+    setStickyPinMode(false);
+    if (
+      pendingTapRef.current?.kind === 'callout' ||
+      pendingTapRef.current?.kind === 'sticky'
+    ) {
+      pendingTapRef.current = null;
+    }
+  }, []);
   const zoomRef = useRef(zoom);
   const [pinchZoomPct, setPinchZoomPct] = useState<number | null>(null);
   const pendingZoomAnchorRef = useRef<{
@@ -1350,6 +1380,8 @@ export function BookReader({
       flushPendingLastPagePatch();
       void flushPendingPageSave();
       void flushPendingSheetSaves();
+      resetPageTextHistoryRefs();
+      lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') flushAll();
@@ -1362,7 +1394,12 @@ export function BookReader({
       flushAll();
       if (archiveToastTimerRef.current) window.clearTimeout(archiveToastTimerRef.current);
     };
-  }, [flushPendingLastPagePatch, flushPendingPageSave, flushPendingSheetSaves]);
+  }, [
+    flushPendingLastPagePatch,
+    flushPendingPageSave,
+    flushPendingSheetSaves,
+    resetPageTextHistoryRefs,
+  ]);
 
   const commitPageDoc = useCallback(
     (
@@ -1575,7 +1612,10 @@ export function BookReader({
       setRawUnifiedSheets((prev) => [...prev, created]);
       scheduleSheetSave(created);
       const target = resolveSheetSelectionTarget(requestedTarget, splitOpen);
+      clearPlacementModes();
+      lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
       if (target === 'split') {
+        lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
         setSplitSheetId(created.id);
         if (splitPinnedRef.current) {
           pinnedSheetRef.current = created;
@@ -1588,7 +1628,15 @@ export function BookReader({
       }
       setLastEditedSurface({ kind: 'sheet', sheetId: created.id });
     },
-    [book.id, pageNumber, scheduleSheetSave, setLastEditedSurface, splitOpen, userId]
+    [
+      book.id,
+      clearPlacementModes,
+      pageNumber,
+      scheduleSheetSave,
+      setLastEditedSurface,
+      splitOpen,
+      userId,
+    ]
   );
 
   const handleUpdateUnifiedSheet = useCallback(
@@ -1668,14 +1716,24 @@ export function BookReader({
       setRawUnifiedSheets((prev) => [...prev, copy]);
       scheduleSheetSave(copy);
       const target = resolveSheetSelectionTarget(requestedTarget, splitOpen);
+      clearPlacementModes();
+      lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
       if (target === 'split') {
+        lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
         setSplitSheetId(copy.id);
       } else {
         setFullPageSheetId(copy.id);
       }
       setLastEditedSurface({ kind: 'sheet', sheetId: copy.id });
     },
-    [allMergedSheets, scheduleSheetSave, setLastEditedSurface, splitOpen, userId]
+    [
+      allMergedSheets,
+      clearPlacementModes,
+      scheduleSheetSave,
+      setLastEditedSurface,
+      splitOpen,
+      userId,
+    ]
   );
 
   const handleReorderUnifiedSheet = useCallback(
@@ -1725,6 +1783,14 @@ export function BookReader({
       }
       scheduleSheetSave(archived);
       const remaining = activeUnifiedSheets.filter((s) => s.id !== sheetId);
+      if (
+        fullPageSheetId === sheetId ||
+        splitSheetId === sheetId ||
+        lastSheetTextHistoryRef.current.sheetId === sheetId
+      ) {
+        lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+        lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+      }
       if (fullPageSheetId === sheetId) {
         setFullPageSheetId(remaining.length > 0 && !splitOpen ? remaining[0].id : null);
       }
@@ -1755,7 +1821,10 @@ export function BookReader({
         return exists ? prev.map((s) => (s.id === restored.id ? restored : s)) : [...prev, restored];
       });
       scheduleSheetSave(restored);
+      clearPlacementModes();
+      lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
       if (splitOpen) {
+        lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
         setSplitSheetId(restored.id);
       } else {
         setFullPageSheetId(restored.id);
@@ -1764,7 +1833,7 @@ export function BookReader({
         setLastArchivedToast(null);
       }
     },
-    [allMergedSheets, lastArchivedToast, scheduleSheetSave, splitOpen, userId]
+    [allMergedSheets, clearPlacementModes, lastArchivedToast, scheduleSheetSave, splitOpen, userId]
   );
 
   const handleToggleSplitView = useCallback(() => {
@@ -1803,6 +1872,9 @@ export function BookReader({
   // Close rotation popover when clicking outside or pressing Escape
   useEffect(() => {
     if (!rotationMenuOpen) return;
+    const focusRaf = requestAnimationFrame(() => {
+      rotationCloseBtnRef.current?.focus();
+    });
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (
@@ -1814,14 +1886,21 @@ export function BookReader({
         setRotationMenuOpen(false);
       }
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setRotationMenuOpen(false);
+    const onKeyCapture = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setRotationMenuOpen(false);
+        requestAnimationFrame(() => rotationBtnRef.current?.focus());
+      }
     };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKeyCapture, true);
     return () => {
+      cancelAnimationFrame(focusRaf);
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKeyCapture, true);
     };
   }, [rotationMenuOpen]);
 
@@ -2216,6 +2295,7 @@ export function BookReader({
       }
       void flushPendingPageSave();
       void flushPendingSheetSaves();
+      clearPlacementModes();
       resetPageTextHistoryRefs();
       lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
       setSelectedNoteId(null);
@@ -2226,6 +2306,7 @@ export function BookReader({
       scheduleLastPagePatch(nextPage);
     },
     [
+      clearPlacementModes,
       flushPendingPageSave,
       flushPendingSheetSaves,
       pageCount,
@@ -2322,20 +2403,33 @@ export function BookReader({
     el.scrollTop = 0;
   };
 
+  const toolRef = useRef<AnnotationTool>(tool);
+  useEffect(() => {
+    toolRef.current = tool;
+  }, [tool]);
+
   // Tool change helpers
   const selectTool = useCallback(
     (next: AnnotationTool) => {
+      if (next !== toolRef.current) {
+        resetPageTextHistoryRefs();
+        lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+      }
       if (next !== 'eraser' && next !== 'pan') {
         setPrevDrawTool(next);
       }
       setTool(next);
       setSelectedHighlight(null);
+      setCalloutMode(false);
+      if (pendingTapRef.current?.kind === 'callout') {
+        pendingTapRef.current = null;
+      }
       if (next !== 'text') {
-        setStickyPinMode(false);
+        clearPlacementModes();
         setShowNextNoteHint(false);
       }
     },
-    [setSelectedHighlight]
+    [clearPlacementModes, resetPageTextHistoryRefs, setSelectedHighlight]
   );
 
   const finishEditingPdfNote = useCallback(
@@ -2353,6 +2447,7 @@ export function BookReader({
       }
       setSelectedNoteId(null);
       setNewlyCreatedNoteId(null);
+      lastPageTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
       flushLocalPageSaveOnly();
       if (opts?.exitToPan) {
         setShowNextNoteHint(false);
@@ -2379,6 +2474,44 @@ export function BookReader({
     },
     [currentPageRotation]
   );
+
+  const placeCalloutAt = (pt: Point2D, displayX: number) => {
+    const count = (pageDocRef.current.callouts?.length || 0) + 1;
+    const side = resolveCalloutDropSide(displayX);
+    commitPageDoc((prev) => ({
+      ...prev,
+      callouts: [
+        ...(prev.callouts || []),
+        {
+          id: generateId('cal'),
+          x: pt.x,
+          y: pt.y,
+          side,
+          label: String(count),
+          color: '#8C6D3F',
+          createdAt: Date.now(),
+        },
+      ],
+      margins: {
+        ...prev.margins,
+        [side]: {
+          ...(prev.margins?.[side] || createEmptyMargin()),
+          enabled: true,
+        },
+      },
+    }));
+    setCalloutMode(false);
+  };
+
+  const placeStickyAt = (pt: Point2D) => {
+    const idx = (pageDocRef.current.stickySheets?.length || 0) + 1;
+    const sheet = createStickySheet(pt.x, pt.y, idx, textStyle.color);
+    commitPageDoc((prev) => ({
+      ...prev,
+      stickySheets: [...(prev.stickySheets || []), sheet],
+    }));
+    setStickyPinMode(false);
+  };
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (selectedUnifiedSheet) return;
@@ -2429,44 +2562,43 @@ export function BookReader({
     // Callout connector drop mode
     if (calloutMode) {
       e.preventDefault();
-      const count = (pageDocRef.current.callouts?.length || 0) + 1;
-      const side: 'left' | 'right' = pt.x < 0.5 ? 'left' : 'right';
-      commitPageDoc((prev) => ({
-        ...prev,
-        callouts: [
-          ...(prev.callouts || []),
-          {
-            id: generateId('cal'),
-            x: pt.x,
-            y: pt.y,
-            side,
-            label: String(count),
-            color: '#8C6D3F',
-            createdAt: Date.now(),
-          },
-        ],
-        margins: {
-          ...prev.margins,
-          [side]: {
-            ...(prev.margins?.[side] || createEmptyMargin()),
-            enabled: true,
-          },
-        },
-      }));
-      setCalloutMode(false);
+      const el = stageContainerRef.current;
+      const rect = el?.getBoundingClientRect();
+      const displayX =
+        rect && rect.width > 0
+          ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+          : pt.x;
+      if (e.pointerType === 'touch') {
+        pendingTapRef.current = {
+          kind: 'callout',
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          pt,
+          displayX,
+          multiTouchOccurred: false,
+        };
+        return;
+      }
+      placeCalloutAt(pt, displayX);
       return;
     }
 
     // Sticky sheet placement mode (works regardless of active tool)
     if (stickyPinMode) {
       e.preventDefault();
-      const idx = (pageDocRef.current.stickySheets?.length || 0) + 1;
-      const sheet = createStickySheet(pt.x, pt.y, idx, textStyle.color);
-      commitPageDoc((prev) => ({
-        ...prev,
-        stickySheets: [...(prev.stickySheets || []), sheet],
-      }));
-      setStickyPinMode(false);
+      if (e.pointerType === 'touch') {
+        pendingTapRef.current = {
+          kind: 'sticky',
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          pt,
+          multiTouchOccurred: false,
+        };
+        return;
+      }
+      placeStickyAt(pt);
       return;
     }
 
@@ -2901,6 +3033,18 @@ export function BookReader({
         now: Date.now(),
         pinchCooldownUntil: pinchCooldownUntilRef.current,
       });
+      if (pendingTap.kind === 'callout') {
+        if (isTap) {
+          placeCalloutAt(pendingTap.pt, pendingTap.displayX);
+        }
+        return;
+      }
+      if (pendingTap.kind === 'sticky') {
+        if (isTap) {
+          placeStickyAt(pendingTap.pt);
+        }
+        return;
+      }
       if (pendingTap.kind === 'text') {
         if (isTap) {
           if (pendingTap.hadSelectedNote) {
@@ -3180,8 +3324,7 @@ export function BookReader({
         setSelectedNoteId(null);
         setNewlyCreatedNoteId(null);
         setShowNextNoteHint(false);
-        setCalloutMode(false);
-        setStickyPinMode(false);
+        clearPlacementModes();
         if (drawerOpen) {
           setDrawerOpen(false);
           requestAnimationFrame(() => drawerToggleRef.current?.focus());
@@ -3197,7 +3340,7 @@ export function BookReader({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [coverOffset, drawerOpen, fullPageSheetId, handleRedo, handleUndo, jumpToPage, pageCount, selectTool, splitOpen, viewMode]);
+  }, [clearPlacementModes, coverOffset, drawerOpen, fullPageSheetId, handleRedo, handleUndo, jumpToPage, pageCount, selectTool, splitOpen, viewMode]);
 
   // Tablet two-finger pinch-to-zoom, Safari gesture guard, and trackpad Ctrl+wheel zoom.
   // Scales the PDF reader itself while keeping the header and annotation tools fixed and crisp.
@@ -3285,6 +3428,7 @@ export function BookReader({
     const onTouchStart = (e: TouchEvent) => {
       activeTouchCountRef.current = e.touches.length;
       if (e.touches.length >= 2) {
+        pendingTapRef.current = null;
         e.preventDefault();
         beginPinch(e.touches);
       }
@@ -4004,7 +4148,9 @@ export function BookReader({
             ref={rotationBtnRef}
             type="button"
             data-testid="reader-rotate-btn"
+            aria-haspopup="dialog"
             aria-expanded={rotationMenuOpen}
+            aria-controls={rotationMenuOpen ? rotationDialogId : undefined}
             aria-label="Rotate page or whole PDF"
             title="Rotate current page, a specific page, or the entire PDF"
             onClick={toggleRotationMenu}
@@ -4340,6 +4486,9 @@ export function BookReader({
           setLastEditedSurface({ kind: 'pdf' });
         }}
         onSelectSheet={(id) => {
+          clearPlacementModes();
+          lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+          lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
           if (splitOpen) {
             if (splitPinnedRef.current && pinnedSheetRef.current?.id !== id) {
               setSplitPinned(false);
@@ -4365,7 +4514,7 @@ export function BookReader({
       {(calloutMode || stickyPinMode) && (
         <div
           data-testid="placement-mode-banner"
-          className="flex shrink-0 items-center justify-center gap-3 border-b border-[#D8C597] bg-[#FAF3DE] px-4 py-1.5 text-xs text-[#4C3B17] dark:border-[#4D3F22] dark:bg-[#231E14] dark:text-[#E7D4A8]"
+          className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1.5 border-b border-[#D8C597] bg-[#FAF3DE] px-4 py-1.5 text-center text-xs text-[#4C3B17] dark:border-[#4D3F22] dark:bg-[#231E14] dark:text-[#E7D4A8]"
         >
           <span>
             {calloutMode
@@ -4375,10 +4524,7 @@ export function BookReader({
           <button
             type="button"
             data-testid="cancel-placement-mode-btn"
-            onClick={() => {
-              setCalloutMode(false);
-              setStickyPinMode(false);
-            }}
+            onClick={clearPlacementModes}
             className="rounded-md border border-[#B4955F] bg-[#FCFBF8] px-2 py-0.5 text-[11px] font-medium text-[#4C3B17] hover:bg-[#F2E9D2] dark:border-[#C9A96E]/60 dark:bg-[#191714] dark:text-[#E7D4A8]"
           >
             Cancel
@@ -4645,6 +4791,9 @@ export function BookReader({
                   emptyHint={`${selectedUnifiedSheet.title} · ${selectedUnifiedSheet.paperStyle} solving sheet for page ${pageNumber}`}
                   onRequestPanTool={() => selectTool('pan')}
                   onFlushLocal={() => flushLocalSheetSaveOnly(selectedUnifiedSheet.id)}
+                  onResetTextHistory={() => {
+                    lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+                  }}
                   onChange={({ strokes, textNotes }) =>
                     handleUpdateUnifiedSheet({
                       ...selectedUnifiedSheet,
@@ -4850,6 +4999,9 @@ export function BookReader({
                     activeTool={activeToolConfig}
                     onRequestPanTool={() => selectTool('pan')}
                     onFlushLocal={flushLocalPageSaveOnly}
+                    onResetTextHistory={() => {
+                      lastMarginTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+                    }}
                     onChange={(next) => {
                       const now = Date.now();
                       const prevDoc = pageDocRef.current;
@@ -5040,7 +5192,10 @@ export function BookReader({
                           setSelectedNoteId(note.id);
                         }}
                         onDone={() => finishEditingPdfNote({ exitToPan: true })}
-                        onBlur={flushLocalPageSaveOnly}
+                        onBlur={() => {
+                          lastPageTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+                          flushLocalPageSaveOnly();
+                        }}
                         onUpdate={(patch) => {
                           const mappedPatch = { ...patch };
                           if (patch.x !== undefined || patch.y !== undefined) {
@@ -5137,6 +5292,9 @@ export function BookReader({
                         activeTool={activeToolConfig}
                         onRequestPanTool={() => selectTool('pan')}
                         onFlushLocal={flushLocalPageSaveOnly}
+                        onResetTextHistory={() => {
+                          lastStickyTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+                        }}
                         onChange={(next) => {
                           const canon = unrotatePointNorm(
                             { x: next.x, y: next.y },
@@ -5239,6 +5397,9 @@ export function BookReader({
                     activeTool={activeToolConfig}
                     onRequestPanTool={() => selectTool('pan')}
                     onFlushLocal={flushLocalPageSaveOnly}
+                    onResetTextHistory={() => {
+                      lastMarginTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+                    }}
                     onChange={(next) => {
                       const now = Date.now();
                       const prevDoc = pageDocRef.current;
@@ -5318,6 +5479,9 @@ export function BookReader({
           onUndoSheet={handleUndoSheet}
           onRedoSheet={handleRedoSheet}
           onSelectUnifiedSheet={(id) => {
+            clearPlacementModes();
+            lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+            lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
             lastInteractedPaneRef.current = 'split';
             if (splitPinnedRef.current && pinnedSheetRef.current?.id !== id) {
               setSplitPinned(false);
@@ -5341,6 +5505,10 @@ export function BookReader({
           onFlushLocal={() => {
             if (activeSplitSheetId) flushLocalSheetSaveOnly(activeSplitSheetId);
             else flushLocalPageSaveOnly();
+          }}
+          onResetTextHistory={() => {
+            lastSheetTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+            lastScratchpadTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
           }}
           onChange={(next) => {
             const now = Date.now();
@@ -5456,6 +5624,9 @@ export function BookReader({
         createPortal(
           <div
             ref={rotationMenuRef}
+            id={rotationDialogId}
+            role="dialog"
+            aria-label="Rotate PDF and pages"
             data-testid="reader-rotate-popover"
             style={{ top: rotationMenuPos.top, left: rotationMenuPos.left }}
             className="fixed z-50 w-[292px] rounded-2xl border border-[#DDD6C9] bg-[#FCFBF8] p-3.5 shadow-[0_20px_50px_rgba(38,35,32,0.22)] dark:border-[#2E2A24] dark:bg-[#1B1916]"
@@ -5465,9 +5636,13 @@ export function BookReader({
                 Rotate PDF & Pages
               </p>
               <button
+                ref={rotationCloseBtnRef}
                 type="button"
                 aria-label="Close rotate menu"
-                onClick={() => setRotationMenuOpen(false)}
+                onClick={() => {
+                  setRotationMenuOpen(false);
+                  requestAnimationFrame(() => rotationBtnRef.current?.focus());
+                }}
                 className="rounded p-0.5 text-[#736C62] hover:bg-[#EFEBE2] dark:text-[#A39B8F] dark:hover:bg-[#2A2620]"
               >
                 <X className="h-3.5 w-3.5" />

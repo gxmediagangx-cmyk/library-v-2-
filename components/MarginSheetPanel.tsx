@@ -16,6 +16,7 @@ interface MarginSheetPanelProps {
   onClose: () => void;
   onRequestPanTool?: () => void;
   onFlushLocal?: () => void;
+  onResetTextHistory?: () => void;
 }
 
 export function MarginSheetPanel({
@@ -28,6 +29,7 @@ export function MarginSheetPanel({
   onClose,
   onRequestPanTool,
   onFlushLocal,
+  onResetTextHistory,
 }: MarginSheetPanelProps) {
   const [confirmClear, setConfirmClear] = React.useState(false);
   return (
@@ -116,6 +118,7 @@ export function MarginSheetPanel({
         emptyHint={`${side === 'left' ? 'Left' : 'Right'} margin ready for Pen & Text`}
         onRequestPanTool={onRequestPanTool}
         onFlushLocal={onFlushLocal}
+        onResetTextHistory={onResetTextHistory}
         onChange={({ strokes, textNotes }) => onChange({ ...data, strokes, textNotes })}
       />
     </div>

@@ -483,3 +483,14 @@ export function computeClampedPopoverPosition(params: {
     maxHeight: Math.round(maxHeight),
   };
 }
+
+/**
+ * Chooses which margin a callout pin attaches to from its visible horizontal
+ * fraction (0..1 in display space, after page rotation), so rotated PDF pages
+ * always open the margin on the visually matching side.
+ */
+export function resolveCalloutDropSide(displayX: number): 'left' | 'right' {
+  if (!Number.isFinite(displayX)) return 'right';
+  return displayX < 0.5 ? 'left' : 'right';
+}
+

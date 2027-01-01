@@ -1031,6 +1031,95 @@ function resolveCanvasFontFamily(family?: TextAnnotation['fontFamily']): string 
   return 'Georgia, "Times New Roman", serif';
 }
 
+export interface CanvasTextNoteLayout {
+  x: number;
+  y: number;
+  boxW: number;
+  boxH: number;
+  fontPx: number;
+  lineHeight: number;
+  padX: number;
+  padY: number;
+  lines: string[];
+  maxVisibleLines: number;
+  clampedRight: boolean;
+  clampedBottom: boolean;
+  clippedBottom: boolean;
+}
+
+/**
+ * Computes bounded canvas coordinates for an exported floating text note so
+ * near-edge notes shift inward instead of overflowing past page margins, and
+ * oversized notes clamp safely within the page height.
+ */
+export function computeCanvasTextNoteLayout(
+  note: TextAnnotation,
+  stageWidth: number,
+  stageHeight: number,
+  rotation: PageRotation,
+  measureWidth: (text: string) => number
+): CanvasTextNoteLayout {
+  const margin = 4;
+  const padX = 10;
+  const padY = 8;
+  const safeStageW = Math.max(1, stageWidth);
+  const safeStageH = Math.max(1, stageHeight);
+
+  const anchor =
+    rotation === 0 ? { x: note.x, y: note.y } : rotatePointNorm({ x: note.x, y: note.y }, rotation);
+  const rawX = Math.min(0.9, Math.max(0, anchor.x)) * safeStageW;
+  const rawY = Math.min(0.92, Math.max(0, anchor.y)) * safeStageH;
+
+  const maxBoxW = Math.max(40, safeStageW - margin * 2);
+  const desiredBoxW = Math.min(maxBoxW, Math.max(120, Math.max(0.14, note.width) * safeStageW));
+
+  let x = Math.max(margin, rawX);
+  let clampedRight = false;
+  if (x + desiredBoxW > safeStageW - margin) {
+    x = Math.max(margin, safeStageW - margin - desiredBoxW);
+    clampedRight = true;
+  }
+  const boxW = Math.max(1, Math.min(desiredBoxW, safeStageW - x - margin));
+
+  const fontPx = Math.max(11, (note.fontSize / 1000) * Math.max(320, safeStageW));
+  const lineHeight = fontPx * 1.35;
+  const lines = wrapCanvasTextLines(note.text, Math.max(20, boxW - padX * 2), measureWidth);
+  const contentHeight = Math.max(lineHeight * 1.4, lines.length * lineHeight) + padY * 2;
+  const desiredBoxH = note.height
+    ? Math.max(contentHeight, Math.min(0.85, note.height) * safeStageH)
+    : contentHeight;
+
+  const maxBoxH = Math.max(1, safeStageH - margin * 2);
+  let y = Math.max(margin, rawY);
+  let clampedBottom = false;
+  if (y + desiredBoxH > safeStageH - margin) {
+    y = Math.max(margin, safeStageH - margin - desiredBoxH);
+    clampedBottom = true;
+  }
+  const boxH = Math.max(1, Math.min(desiredBoxH, maxBoxH, safeStageH - y - margin));
+  const maxVisibleLines = Math.max(
+    1,
+    Math.floor((Math.max(0, boxH - padY * 2) + 1e-6) / lineHeight)
+  );
+  const clippedBottom = lines.length > maxVisibleLines;
+
+  return {
+    x,
+    y,
+    boxW,
+    boxH,
+    fontPx,
+    lineHeight,
+    padX,
+    padY,
+    lines,
+    maxVisibleLines,
+    clampedRight,
+    clampedBottom,
+    clippedBottom,
+  };
+}
+
 function drawTextNotesOnCanvas(
   ctx: CanvasRenderingContext2D,
   notes: TextAnnotation[],
@@ -1045,24 +1134,15 @@ function drawTextNotesOnCanvas(
     if (!note.text || note.text.trim().length === 0) continue;
 
     ctx.save();
-    const anchor = rotation === 0 ? { x: note.x, y: note.y } : rotatePointNorm({ x: note.x, y: note.y }, rotation);
-    const x = Math.min(0.9, Math.max(0, anchor.x)) * stageWidth;
-    const y = Math.min(0.92, Math.max(0, anchor.y)) * stageHeight;
-    const boxW = Math.max(120, Math.min(stageWidth - x - 4, Math.max(0.14, note.width) * stageWidth));
-    const fontPx = Math.max(11, (note.fontSize / 1000) * Math.max(320, stageWidth));
-    const lineHeight = fontPx * 1.35;
-    const padX = 10;
-    const padY = 8;
-
+    const fontPx = Math.max(11, (note.fontSize / 1000) * Math.max(320, Math.max(1, stageWidth)));
     const fontWeight = note.fontWeight === 'bold' ? '700' : '400';
     const fontStyle = note.fontStyle === 'italic' ? 'italic' : 'normal';
     ctx.font = `${fontStyle} ${fontWeight} ${fontPx}px ${resolveCanvasFontFamily(note.fontFamily)}`;
 
-    const lines = wrapCanvasTextLines(note.text, boxW - padX * 2, (s) => ctx.measureText(s).width);
-    const contentHeight = Math.max(lineHeight * 1.4, lines.length * lineHeight) + padY * 2;
-    const boxH = note.height
-      ? Math.max(contentHeight, Math.min(0.85, note.height) * stageHeight)
-      : contentHeight;
+    const layout = computeCanvasTextNoteLayout(note, stageWidth, stageHeight, rotation, (s) =>
+      ctx.measureText(s).width
+    );
+    const { x, y, boxW, boxH, lineHeight, padX, padY, lines, maxVisibleLines } = layout;
 
     const bg = note.background || 'paper';
     if (bg !== 'none') {
@@ -1086,6 +1166,10 @@ function drawTextNotesOnCanvas(
       ctx.restore();
     }
 
+    ctx.save();
+    drawRoundedRectPath(ctx, x, y, boxW, boxH, 10);
+    ctx.clip();
+
     ctx.fillStyle = note.color || '#1B1917';
     ctx.textBaseline = 'top';
     const align = note.textAlign || 'left';
@@ -1094,7 +1178,7 @@ function drawTextNotesOnCanvas(
     const textAnchorX =
       align === 'center' ? x + boxW / 2 : align === 'right' ? x + boxW - padX : x + padX;
 
-    lines.forEach((line, idx) => {
+    lines.slice(0, maxVisibleLines).forEach((line, idx) => {
       const ly = y + padY + idx * lineHeight;
       ctx.fillText(line, textAnchorX, ly);
       if (note.underline && line.length > 0) {
@@ -1103,12 +1187,13 @@ function drawTextNotesOnCanvas(
           align === 'center' ? textAnchorX - w / 2 : align === 'right' ? textAnchorX - w : textAnchorX;
         ctx.beginPath();
         ctx.strokeStyle = note.color || '#1B1917';
-        ctx.lineWidth = Math.max(1, fontPx * 0.07);
-        ctx.moveTo(ux, ly + fontPx * 1.05);
-        ctx.lineTo(ux + w, ly + fontPx * 1.05);
+        ctx.lineWidth = Math.max(1, layout.fontPx * 0.07);
+        ctx.moveTo(ux, ly + layout.fontPx * 1.05);
+        ctx.lineTo(ux + w, ly + layout.fontPx * 1.05);
         ctx.stroke();
       }
     });
+    ctx.restore();
     ctx.restore();
   }
 }

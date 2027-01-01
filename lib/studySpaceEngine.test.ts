@@ -11,8 +11,10 @@ import {
   getPaperBackgroundStyle,
   normalizeScratchpadSheets,
   rescaleScratchpadSheetHeight,
+  resolveCalloutDropSide,
   toggleLinePrefix,
 } from './studySpaceEngine';
+import { isCleanSingleTap, rotatePointNorm } from './readerView';
 import {
   estimatePayloadBytes,
   sanitizeCallouts,
@@ -435,4 +437,81 @@ test('computeClampedPopoverPosition keeps popovers on screen at desktop, narrow,
   assert.ok(shortVp.top >= 12);
   assert.ok(shortVp.top + shortVp.maxHeight <= 420 - 12);
 });
+
+test('resolveCalloutDropSide picks the visually matching margin on 0/90/180/270 rotated PDF pages', () => {
+  // Canonical point near top-left (x=0.15, y=0.2)
+  const pt = { x: 0.15, y: 0.2 };
+  const rotations = [0, 90, 180, 270] as const;
+  for (const rot of rotations) {
+    const displayed = rotatePointNorm(pt, rot);
+    const expectedSide = displayed.x < 0.5 ? 'left' : 'right';
+    assert.equal(resolveCalloutDropSide(displayed.x), expectedSide);
+  }
+  // Explicitly confirm 90deg and 180deg flip the canonical side
+  assert.equal(resolveCalloutDropSide(rotatePointNorm({ x: 0.2, y: 0.8 }, 90).x), 'left');
+  assert.equal(resolveCalloutDropSide(rotatePointNorm({ x: 0.2, y: 0.2 }, 90).x), 'right');
+  assert.equal(resolveCalloutDropSide(rotatePointNorm({ x: 0.2, y: 0.2 }, 180).x), 'right');
+  assert.equal(resolveCalloutDropSide(rotatePointNorm({ x: 0.8, y: 0.2 }, 180).x), 'left');
+  assert.equal(resolveCalloutDropSide(rotatePointNorm({ x: 0.2, y: 0.2 }, 270).x), 'left');
+  assert.equal(resolveCalloutDropSide(rotatePointNorm({ x: 0.2, y: 0.8 }, 270).x), 'right');
+  // Boundary & non-finite safety
+  assert.equal(resolveCalloutDropSide(0.499), 'left');
+  assert.equal(resolveCalloutDropSide(0.5), 'right');
+  assert.equal(resolveCalloutDropSide(Number.NaN), 'right');
+});
+
+test('touch placement gating via isCleanSingleTap blocks drags, multi-touch, and pinch cooldown', () => {
+  assert.equal(
+    isCleanSingleTap({
+      startX: 100,
+      startY: 120,
+      endX: 103,
+      endY: 124,
+      multiTouchOccurred: false,
+      now: 1000,
+      pinchCooldownUntil: 500,
+    }),
+    true
+  );
+  // Drag beyond slop blocked
+  assert.equal(
+    isCleanSingleTap({
+      startX: 100,
+      startY: 120,
+      endX: 140,
+      endY: 120,
+      multiTouchOccurred: false,
+      now: 1000,
+      pinchCooldownUntil: 500,
+    }),
+    false
+  );
+  // Multi-touch pinch gesture blocked
+  assert.equal(
+    isCleanSingleTap({
+      startX: 100,
+      startY: 120,
+      endX: 100,
+      endY: 120,
+      multiTouchOccurred: true,
+      now: 1000,
+      pinchCooldownUntil: 500,
+    }),
+    false
+  );
+  // Inside post-pinch cooldown blocked
+  assert.equal(
+    isCleanSingleTap({
+      startX: 100,
+      startY: 120,
+      endX: 100,
+      endY: 120,
+      multiTouchOccurred: false,
+      now: 1000,
+      pinchCooldownUntil: 1200,
+    }),
+    false
+  );
+});
+
 

@@ -807,3 +807,32 @@ export function shouldCoalesceNotebookTextHistory(params: {
     nextLast: { sheetId: params.sheetId, noteId, at: params.now },
   };
 }
+
+/**
+ * Performs a single immutable undo or redo step on a notebook history stack pair,
+ * capping the destination stack at maxSize so rapid sequences never drift or leak.
+ */
+export function stepNotebookHistoryStack<T>(
+  source: readonly T[],
+  target: readonly T[],
+  current: T,
+  maxSize = 40
+): { restored: T | null; nextSource: T[]; nextTarget: T[] } {
+  if (source.length === 0) {
+    return {
+      restored: null,
+      nextSource: [...source],
+      nextTarget: [...target],
+    };
+  }
+  const nextSource = source.slice(0, -1);
+  const restored = source[source.length - 1];
+  const nextTarget = [...target, current];
+  return {
+    restored,
+    nextSource,
+    nextTarget:
+      nextTarget.length > maxSize ? nextTarget.slice(nextTarget.length - maxSize) : nextTarget,
+  };
+}
+

@@ -76,6 +76,7 @@ import {
   getPaperColorPalette,
   reorderNotebookSheets,
   shouldCoalesceNotebookTextHistory,
+  stepNotebookHistoryStack,
 } from '@/lib/notebookEngine';
 import {
   analyzeSheetHeightShrink,
@@ -218,6 +219,26 @@ export function NotebookStudio({
     noteId: null,
     at: 0,
   });
+  const toolRef = useRef(tool);
+  useEffect(() => {
+    toolRef.current = tool;
+  }, [tool]);
+  const activeSheetIdRef = useRef(activeSheetId);
+  useEffect(() => {
+    activeSheetIdRef.current = activeSheetId;
+  }, [activeSheetId]);
+  const resetTextHistory = useCallback(() => {
+    lastTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+  }, []);
+  const selectTool = useCallback(
+    (next: AnnotationTool) => {
+      if (next !== toolRef.current) {
+        resetTextHistory();
+      }
+      setTool(next);
+    },
+    [resetTextHistory]
+  );
   const undoToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingOutboxKeysRef = useRef(pendingOutboxKeys);
@@ -442,12 +463,23 @@ export function NotebookStudio({
   }, [onQueueSheetUpsert]);
 
   useEffect(() => {
+    const flushAndReset = () => {
+      flushPendingSheetSaves();
+      resetTextHistory();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushAndReset();
+    };
+    window.addEventListener('pagehide', flushAndReset);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      window.removeEventListener('pagehide', flushAndReset);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       flushPendingSheetSaves();
       if (undoToastTimerRef.current) clearTimeout(undoToastTimerRef.current);
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     };
-  }, [flushPendingSheetSaves]);
+  }, [flushPendingSheetSaves, resetTextHistory]);
 
   // Initial local load (component is keyed by notebook.id so loading starts true)
   useEffect(() => {
@@ -763,48 +795,93 @@ export function NotebookStudio({
   );
 
   const handleUndo = useCallback(() => {
-    if (!activeSheet) return;
-    const undoStack = undoStacksRef.current.get(activeSheet.id) ?? [];
-    const previous = undoStack.pop();
-    if (!previous) return;
-    lastTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
-    const redoStack = redoStacksRef.current.get(activeSheet.id) ?? [];
-    redoStack.push({ strokes: activeSheet.strokes, textNotes: activeSheet.textNotes });
-    redoStacksRef.current.set(activeSheet.id, redoStack);
-    updateHistoryCounts(activeSheet.id);
-
-    const updated: SolvingSheetRecord = {
-      ...activeSheet,
-      strokes: previous.strokes,
-      textNotes: previous.textNotes,
-      updatedAt: Date.now(),
-    };
-    sheetsRef.current = sheetsRef.current.map((s) => (s.id === activeSheet.id ? updated : s));
-    setSheets((prev) => prev.map((s) => (s.id === activeSheet.id ? updated : s)));
-    scheduleSheetSave(updated);
-  }, [activeSheet, scheduleSheetSave, updateHistoryCounts]);
-
-  const handleRedo = useCallback(() => {
-    if (!activeSheet) return;
-    const redoStack = redoStacksRef.current.get(activeSheet.id) ?? [];
-    const restored = redoStack.pop();
+    const liveActive = sheetsRef.current
+      .filter((s) => !s.archived)
+      .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+    const targetSheet =
+      liveActive.find((s) => s.id === activeSheetIdRef.current) ?? liveActive[0] ?? null;
+    if (!targetSheet) return;
+    const undoStack = undoStacksRef.current.get(targetSheet.id) ?? [];
+    const redoStack = redoStacksRef.current.get(targetSheet.id) ?? [];
+    const { restored, nextSource, nextTarget } = stepNotebookHistoryStack(
+      undoStack,
+      redoStack,
+      { strokes: targetSheet.strokes, textNotes: targetSheet.textNotes },
+      40
+    );
     if (!restored) return;
     lastTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
-    const undoStack = undoStacksRef.current.get(activeSheet.id) ?? [];
-    undoStack.push({ strokes: activeSheet.strokes, textNotes: activeSheet.textNotes });
-    undoStacksRef.current.set(activeSheet.id, undoStack);
-    updateHistoryCounts(activeSheet.id);
+    undoStacksRef.current.set(targetSheet.id, nextSource);
+    redoStacksRef.current.set(targetSheet.id, nextTarget);
+    updateHistoryCounts(targetSheet.id);
 
     const updated: SolvingSheetRecord = {
-      ...activeSheet,
+      ...targetSheet,
       strokes: restored.strokes,
       textNotes: restored.textNotes,
       updatedAt: Date.now(),
     };
-    sheetsRef.current = sheetsRef.current.map((s) => (s.id === activeSheet.id ? updated : s));
-    setSheets((prev) => prev.map((s) => (s.id === activeSheet.id ? updated : s)));
+    sheetsRef.current = sheetsRef.current.map((s) => (s.id === targetSheet.id ? updated : s));
+    setSheets((prev) => prev.map((s) => (s.id === targetSheet.id ? updated : s)));
     scheduleSheetSave(updated);
-  }, [activeSheet, scheduleSheetSave, updateHistoryCounts]);
+  }, [scheduleSheetSave, updateHistoryCounts]);
+
+  const handleRedo = useCallback(() => {
+    const liveActive = sheetsRef.current
+      .filter((s) => !s.archived)
+      .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+    const targetSheet =
+      liveActive.find((s) => s.id === activeSheetIdRef.current) ?? liveActive[0] ?? null;
+    if (!targetSheet) return;
+    const redoStack = redoStacksRef.current.get(targetSheet.id) ?? [];
+    const undoStack = undoStacksRef.current.get(targetSheet.id) ?? [];
+    const { restored, nextSource, nextTarget } = stepNotebookHistoryStack(
+      redoStack,
+      undoStack,
+      { strokes: targetSheet.strokes, textNotes: targetSheet.textNotes },
+      40
+    );
+    if (!restored) return;
+    lastTextHistoryRef.current = { sheetId: '', noteId: null, at: 0 };
+    redoStacksRef.current.set(targetSheet.id, nextSource);
+    undoStacksRef.current.set(targetSheet.id, nextTarget);
+    updateHistoryCounts(targetSheet.id);
+
+    const updated: SolvingSheetRecord = {
+      ...targetSheet,
+      strokes: restored.strokes,
+      textNotes: restored.textNotes,
+      updatedAt: Date.now(),
+    };
+    sheetsRef.current = sheetsRef.current.map((s) => (s.id === targetSheet.id ? updated : s));
+    setSheets((prev) => prev.map((s) => (s.id === targetSheet.id ? updated : s)));
+    scheduleSheetSave(updated);
+  }, [scheduleSheetSave, updateHistoryCounts]);
+
+  useEffect(() => {
+    const onHistoryKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || pendingShrink) return;
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+      if (isTyping) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onHistoryKey);
+    return () => window.removeEventListener('keydown', onHistoryKey);
+  }, [handleRedo, handleUndo, pendingShrink]);
 
   const activeHistoryCounts = activeSheet
     ? historyCountsBySheet[activeSheet.id] ?? { undo: 0, redo: 0 }
@@ -1058,8 +1135,9 @@ export function NotebookStudio({
             testId={`notebook-sheet-canvas-${sheet.id}`}
             className="h-full w-full"
             emptyHint="Write, highlight, or tap with Text to begin this sheet."
-            onRequestPanTool={() => setTool('pan')}
+            onRequestPanTool={() => selectTool('pan')}
             onFlushLocal={() => flushLocalSheetSaveOnly(sheet.id)}
+            onResetTextHistory={resetTextHistory}
             onChange={(next) => handleSurfaceChange(sheet.id, next)}
           />
         </div>
@@ -1471,7 +1549,7 @@ export function NotebookStudio({
                 aria-label={`${item.label} tool`}
                 aria-pressed={active}
                 onClick={() => {
-                  setTool(item.id);
+                  selectTool(item.id);
                   if (item.id === 'pen' && openPopover !== 'pen' && tool === 'pen') {
                     setOpenPopover('pen');
                   } else if (

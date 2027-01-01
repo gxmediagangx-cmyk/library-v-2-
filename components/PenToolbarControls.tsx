@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -131,7 +131,12 @@ export function PenToolbarControls({
 
   const colorTriggerRef = useRef<HTMLButtonElement | null>(null);
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const colorCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const moreCloseBtnRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const baseId = useId();
+  const colorDialogId = `pen-color-dialog-${baseId}`;
+  const moreDialogId = `pen-more-dialog-${baseId}`;
 
   const isExtraStyleActive =
     penStyle === 'dashed' || penStyle === 'dotted' || penStyle === 'laser';
@@ -168,6 +173,10 @@ export function PenToolbarControls({
   useEffect(() => {
     if (openPanel === 'none') return;
     computePosition(openPanel);
+    const focusRaf = requestAnimationFrame(() => {
+      if (openPanel === 'color') colorCloseBtnRef.current?.focus();
+      else moreCloseBtnRef.current?.focus();
+    });
 
     const onKeyCapture = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -203,6 +212,7 @@ export function PenToolbarControls({
     window.addEventListener('resize', onViewportChange);
     window.addEventListener('scroll', onViewportChange, true);
     return () => {
+      cancelAnimationFrame(focusRaf);
       window.removeEventListener('keydown', onKeyCapture, true);
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('resize', onViewportChange);
@@ -221,6 +231,7 @@ export function PenToolbarControls({
         aria-label="Choose pen ink color"
         aria-haspopup="dialog"
         aria-expanded={openPanel === 'color'}
+        aria-controls={openPanel === 'color' ? colorDialogId : undefined}
         className="inline-flex h-7 shrink-0 items-center gap-1 rounded-xl border border-[#DDD6C9] bg-[#FCFBF8] px-1.5 text-[11px] font-medium text-[#262320] transition-colors hover:border-[#1F3F36] dark:border-[#2E2A24] dark:bg-[#1B1916] dark:text-[#F2EFE7]"
       >
         <span
@@ -325,6 +336,7 @@ export function PenToolbarControls({
         aria-label="More pen options"
         aria-haspopup="dialog"
         aria-expanded={openPanel === 'more'}
+        aria-controls={openPanel === 'more' ? moreDialogId : undefined}
         title="More pen options: shapes, dashed/dotted/laser, opacity, smoothing, stylus-only, and saved pens"
         className={`relative inline-flex h-7 shrink-0 items-center gap-1 rounded-xl border px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
           openPanel === 'more' || hasActiveOverflowOption
@@ -352,6 +364,7 @@ export function PenToolbarControls({
         createPortal(
           <div
             ref={popoverRef}
+            id={colorDialogId}
             role="dialog"
             aria-label="Pen ink color"
             data-testid="pen-color-popover"
@@ -370,6 +383,7 @@ export function PenToolbarControls({
                 Ink Color
               </span>
               <button
+                ref={colorCloseBtnRef}
                 type="button"
                 aria-label="Close ink color picker"
                 onClick={() => {
@@ -452,6 +466,7 @@ export function PenToolbarControls({
         createPortal(
           <div
             ref={popoverRef}
+            id={moreDialogId}
             role="dialog"
             aria-label="More pen options"
             data-testid="pen-more-popover"
@@ -470,6 +485,7 @@ export function PenToolbarControls({
                 More Pen Options
               </span>
               <button
+                ref={moreCloseBtnRef}
                 type="button"
                 aria-label="Close more pen options"
                 onClick={() => {

@@ -13,6 +13,7 @@ import {
   reorderNotebookSheets,
   sameRecordOutsideKeys,
   shouldCoalesceNotebookTextHistory,
+  stepNotebookHistoryStack,
 } from './notebookEngine';
 
 test('createNotebookRecord produces a unified notebook book entry', () => {
@@ -450,5 +451,158 @@ test('sameRecordOutsideKeys guards metadata changes for sheets, stickies, and ma
     false
   );
 });
+
+test('resetting text-history coalescing marker on tool switch splits resumed edits into separate undo steps', () => {
+  type MiniNote = { id: string; text: string; updatedAt: number };
+  type Snapshot = { strokes: unknown[]; textNotes: MiniNote[] };
+
+  const strokes: unknown[] = [];
+  const undoStack: Snapshot[] = [];
+  let currentNotes: MiniNote[] = [{ id: 'n_resume', text: '', updatedAt: 100 }];
+  let last = { sheetId: '', noteId: null as string | null, at: 0 };
+
+  const applyTextEdit = (text: string, now: number) => {
+    const nextNotes = [{ ...currentNotes[0], text, updatedAt: now }];
+    const { coalesce, nextLast } = shouldCoalesceNotebookTextHistory({
+      sheetId: 'sheet_1',
+      prevStrokes: strokes,
+      nextStrokes: strokes,
+      prevNotes: currentNotes,
+      nextNotes,
+      last,
+      now,
+    });
+    if (!coalesce) {
+      undoStack.push({ strokes, textNotes: currentNotes });
+    }
+    last = nextLast;
+    currentNotes = nextNotes;
+  };
+
+  // First typing group (coalesced into a single undo snapshot)
+  applyTextEdit('H', 200);
+  applyTextEdit('He', 300);
+  applyTextEdit('Hello', 400);
+  assert.equal(undoStack.length, 1);
+  assert.equal(undoStack[0].textNotes[0].text, '');
+
+  // Switch tools (e.g., Text -> Pen -> Text): resets ONLY the coalescing marker, leaving undoStack & content intact
+  last = { sheetId: '', noteId: null, at: 0 };
+  assert.equal(undoStack.length, 1);
+  assert.equal(currentNotes[0].text, 'Hello');
+
+  // Resume editing the SAME note within the 900ms window
+  applyTextEdit('Hello ', 500);
+  applyTextEdit('Hello world', 600);
+  assert.equal(undoStack.length, 2);
+
+  // First Undo removes only the resumed edit group
+  const afterFirstUndo = undoStack.pop()!;
+  currentNotes = afterFirstUndo.textNotes;
+  assert.equal(currentNotes[0].text, 'Hello');
+
+  // Earlier edit group remains available to undo separately
+  const afterSecondUndo = undoStack.pop()!;
+  currentNotes = afterSecondUndo.textNotes;
+  assert.equal(currentNotes[0].text, '');
+  assert.equal(undoStack.length, 0);
+});
+
+test('stepNotebookHistoryStack handles rapid undo/redo chains without stale drift and enforces maxSize', () => {
+  type Snap = { label: string };
+  let current: Snap = { label: 'v3' };
+  let undoStack: Snap[] = [{ label: 'v0' }, { label: 'v1' }, { label: 'v2' }];
+  let redoStack: Snap[] = [];
+
+  // Undo -> Undo
+  const u1 = stepNotebookHistoryStack(undoStack, redoStack, current);
+  assert.equal(u1.restored?.label, 'v2');
+  current = u1.restored!;
+  undoStack = u1.nextSource;
+  redoStack = u1.nextTarget;
+
+  const u2 = stepNotebookHistoryStack(undoStack, redoStack, current);
+  assert.equal(u2.restored?.label, 'v1');
+  current = u2.restored!;
+  undoStack = u2.nextSource;
+  redoStack = u2.nextTarget;
+  assert.deepEqual(
+    undoStack.map((s) => s.label),
+    ['v0']
+  );
+  assert.deepEqual(
+    redoStack.map((s) => s.label),
+    ['v3', 'v2']
+  );
+
+  // Redo -> Redo
+  const r1 = stepNotebookHistoryStack(redoStack, undoStack, current);
+  assert.equal(r1.restored?.label, 'v2');
+  current = r1.restored!;
+  redoStack = r1.nextSource;
+  undoStack = r1.nextTarget;
+
+  const r2 = stepNotebookHistoryStack(redoStack, undoStack, current);
+  assert.equal(r2.restored?.label, 'v3');
+  current = r2.restored!;
+  redoStack = r2.nextSource;
+  undoStack = r2.nextTarget;
+  assert.deepEqual(
+    undoStack.map((s) => s.label),
+    ['v0', 'v1', 'v2']
+  );
+  assert.equal(redoStack.length, 0);
+
+  // Empty source is a no-op
+  const noop = stepNotebookHistoryStack([], undoStack, current);
+  assert.equal(noop.restored, null);
+  assert.equal(noop.nextTarget.length, 3);
+
+  // Respects maxSize cap
+  const full = Array.from({ length: 40 }, (_, i) => ({ label: `s${i}` }));
+  const capped = stepNotebookHistoryStack([{ label: 'prev' }], full, { label: 'cur' }, 40);
+  assert.equal(capped.nextTarget.length, 40);
+  assert.equal(capped.nextTarget[0].label, 's1');
+  assert.equal(capped.nextTarget[39].label, 'cur');
+});
+
+test('blur coalescing reset splits rapid note edits within 900ms while continuous typing still coalesces', () => {
+  type MiniNote = { id: string; text: string; updatedAt: number };
+  const strokes: unknown[] = [];
+  let notes: MiniNote[] = [{ id: 'n_blur', text: '', updatedAt: 100 }];
+  let last = { sheetId: '', noteId: null as string | null, at: 0 };
+  const undoStack: MiniNote[][] = [];
+
+  const type = (text: string, now: number) => {
+    const nextNotes = [{ ...notes[0], text, updatedAt: now }];
+    const { coalesce, nextLast } = shouldCoalesceNotebookTextHistory({
+      sheetId: 's_blur',
+      prevStrokes: strokes,
+      nextStrokes: strokes,
+      prevNotes: notes,
+      nextNotes,
+      last,
+      now,
+    });
+    if (!coalesce) undoStack.push(notes);
+    last = nextLast;
+    notes = nextNotes;
+  };
+
+  type('A', 200);
+  type('AB', 300);
+  assert.equal(undoStack.length, 1);
+
+  // Simulate note onBlur (resets only the coalescing marker)
+  last = { sheetId: '', noteId: null, at: 0 };
+
+  type('ABC', 400);
+  type('ABCD', 500);
+  assert.equal(undoStack.length, 2);
+  assert.equal(undoStack[1][0].text, 'AB');
+  assert.equal(undoStack[0][0].text, '');
+});
+
+
 
 
